@@ -118,7 +118,8 @@ function serializeProperty(property, membership) {
       .filter(document => document.status !== 'archived')
       .map(document => safeAttachment(document, `/api/residential/properties/${propertyId}/documents/${encodeURIComponent(document.documentId)}`)),
     createdAt: item.createdAt,
-    updatedAt: item.updatedAt
+    updatedAt: item.updatedAt,
+    pdfUrl: `/api/residential/estimates/${id(item)}/pdf`
   });
 }
 
@@ -186,6 +187,9 @@ function contractorFromVendor(vendor) {
 
 function serializeEstimate(quote, vendor) {
   const item = plain(quote);
+  const customerLineItems = Array.isArray(item.customerLineItems) && item.customerLineItems.length
+    ? item.customerLineItems.map(line => ({ label: line.label, description: line.description, amount: Number(line.amount || 0) }))
+    : [{ label: item.jobSnapshot?.service || 'Service scope', description: item.scopeOfWork, amount: Number(item.customerTotal || 0) }];
   return seal({
     id: id(item),
     orderId: id(item.orderId),
@@ -205,6 +209,7 @@ function serializeEstimate(quote, vendor) {
     siteAccessRequired: item.siteAccessRequired,
     accessNotes: item.accessNotes,
     exclusionsConditions: item.exclusionsConditions,
+    priceBreakdown: customerLineItems,
     clientTotal: item.customerTotal,
     termsAndConditions: item.termsAndConditions,
     contractor: { ...contractorFromVendor(vendor), disclosure: item.legalDisclosure },

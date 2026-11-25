@@ -15,8 +15,13 @@
     requestSubmissionKey: null,
     orderAction: null,
     currentEstimateId: null,
+    currentEstimateOrderId: null,
+    currentEstimateReference: null,
     currentInvoiceId: null,
-    billing: null
+    billing: null,
+    homeInsights: { maintenance: [], autopilot: null, notifications: [], unreadCount: 0, account: null },
+    propertyHomeRecords: { systems: [], warranties: [], access: {} },
+    propertyTab: 'overview'
   };
 
   const elements = {};
@@ -92,6 +97,16 @@
   function currentSchedules() {
     const allowedOrderIds = new Set(propertyOrders().map(order => safeId(order.id)));
     return state.schedules.filter(schedule => allowedOrderIds.has(safeId(schedule.orderId)));
+  }
+  function currentInvoices() {
+    const allowedOrderIds = new Set(propertyOrders().map(order => safeId(order.id)));
+    return state.invoices.filter(invoice => allowedOrderIds.has(safeId(invoice.orderId)));
+  }
+  function openInvoices() { return currentInvoices().filter(invoice => requestedServicePaymentLabel(invoice) !== 'Paid'); }
+  function nextSchedule() {
+    return currentSchedules()
+      .filter(schedule => new Date(schedule.proposedStart).getTime() > Date.now() && !['revoked', 'superseded'].includes(normalizeStatus(schedule.status)))
+      .sort((left, right) => new Date(left.proposedStart) - new Date(right.proposedStart))[0];
   }
   function newIdempotencyKey() {
     if (window.crypto?.randomUUID) return window.crypto.randomUUID();
@@ -446,11 +461,121 @@
     elements.activeJobCount.textContent = jobs.length;
     elements.activeJobCaption.textContent = jobs.length ? `${jobs.length} service ${jobs.length === 1 ? 'item' : 'items'} underway` : 'Nothing in progress';
     elements.propertyCount.textContent = state.properties.length;
-    const upcoming = currentSchedules()
-      .filter(schedule => new Date(schedule.proposedStart).getTime() > Date.now() && !['revoked', 'superseded'].includes(normalizeStatus(schedule.status)))
-      .sort((left, right) => new Date(left.proposedStart) - new Date(right.proposedStart))[0];
-    elements.nextVisitDate.textContent = upcoming ? date(upcoming.proposedStart) : 'No visit';
-    elements.nextVisitCaption.textContent = upcoming ? `${dateTime(upcoming.proposedStart)} · ${upcoming.vendor?.name || 'Vendor confirming'}` : 'Nothing scheduled';
+    const invoices = openInvoices();
+    const amountDue = invoices.reduce((total, invoice) => total + Number(invoice.amount || 0), 0);
+    elements.homeAmountDue.textContent = money(amountDue);
+    elements.homeAmountDueCaption.textContent = invoices.length ? `${invoices.length} open invoice${invoices.length === 1 ? '' : 's'}` : 'No open invoices';
+    const due = state.homeInsights.maintenance.filter(item => item.status === 'due' || (item.dueAt && new Date(item.dueAt).getTime() <= Date.now() + 30 * 86400000));
+    elements.homeMaintenanceDue.textContent = due.length;
+    elements.homeMaintenanceCaption.textContent = due.length ? `${due.length} service${due.length === 1 ? '' : 's'} due within 30 days` : 'Nothing due soon';
+  }
+
+  function propertyReadiness(property = currentProperty()) {
+    const checks = [
+      ['Property type', property?.propertyType],
+      ['Year built', property?.details?.yearBuilt],
+      ['HVAC / cooling details', property?.interior?.cooling],
+      ['Electric utility provider', property?.utilities?.electricity],
+      ['Owner phone', property?.ownerInformation?.phone || state.homeInsights.account?.phone],
+      ['Ownership declaration', property?.ownershipVerification?.declarationConfirmed],
+      ['Property document', property?.documents?.length]
+    ];
+    const complete = checks.filter(([, value]) => Boolean(value)).length;
+    return { percentage: Math.round((complete / checks.length) * 100), missing: checks.filter(([, value]) => !value).map(([label]) => label) };
+  }
+
+  function renderActionCenter() {
+    const actions = [];
+    actionEstimates().forEach(estimate => actions.push({
+      priority: 1, icon: 'icon-file', eyebrow: 'Estimate ready', title: estimate.job?.service || 'Service estimate',
+      detail: `${money(estimate.clientTotal)} needs your decision`, button: 'Review estimate', attribute: `data-estimate-detail="${escapeHtml(estimate.id)}"`
+    }));
+    openInvoices().forEach(invoice => actions.push({
+      priority: 2, icon: 'icon-file', eyebrow: 'Payment due', title: invoice.job?.service || invoice.invoiceNumber || 'Service invoice',
+      detail: `${money(invoice.amount)} · due ${date(invoice.dueDate, { year: true })}`, button: 'Pay invoice', attribute: `data-pay-invoice="${escapeHtml(invoice.id)}"`
+    }));
+    if (state.homeInsights.unreadCount) actions.push({
+      priority: 3, icon: 'icon-bell', eyebrow: 'New updates', title: `${state.homeInsights.unreadCount} unread notification${state.homeInsights.unreadCount === 1 ? '' : 's'}`,
+      detail: state.homeInsights.notifications.find(item => !item.isRead)?.title || 'See what changed', button: 'View notifications', attribute: 'data-route-button="notifications"'
+    });
+    const readiness = propertyReadiness();
+    if (readiness.percentage < 70 && currentProperty()?.permissions?.manageProperty) actions.push({
+      priority: 4, icon: 'icon-building', eyebrow: 'Property profile', title: `${readiness.percentage}% ready`,
+      detail: `Add ${readiness.missing.slice(0, 2).join(' and ')} to help us quote faster`, button: 'Complete property', attribute: 'data-route-button="properties"'
+    });
+    actions.sort((left, right) => left.priority - right.priority);
+    elements.homeActionCount.textContent = actions.length;
+    elements.homeActionList.innerHTML = actions.length ? actions.slice(0, 5).map(action => `<article class="home-action-item">
+      <span class="home-action-icon"><svg aria-hidden="true"><use href="#${action.icon}"/></svg></span>
+      <div><small>${escapeHtml(action.eyebrow)}</small><strong>${escapeHtml(action.title)}</strong><span>${escapeHtml(action.detail)}</span></div>
+      <button class="button ${action.priority <= 2 ? 'button--dark' : ''}" type="button" ${action.attribute}>${escapeHtml(action.button)}</button>
+    </article>`).join('') : emptyMarkup('icon-check', 'You’re all caught up', 'Nothing needs your attention right now.', true);
+  }
+
+  function renderHomeProgress() {
+    const order = activeOrders().sort((left, right) => new Date(right.updatedAt || right.createdAt) - new Date(left.updatedAt || left.createdAt))[0];
+    if (!order) {
+      elements.homeProgressContent.innerHTML = emptyMarkup('icon-wrench', 'No service in progress', 'Request a service when your home needs attention.', true);
+      return;
+    }
+    const estimate = state.estimates.find(item => safeId(item.orderId) === safeId(order.id));
+    const schedule = state.schedules.find(item => safeId(item.orderId) === safeId(order.id));
+    const invoice = state.invoices.find(item => safeId(item.orderId) === safeId(order.id));
+    const stage = jobDetailStage({ order, estimate, schedule, invoice });
+    elements.homeProgressContent.innerHTML = `<div class="home-progress-hero is-${escapeHtml(stage.tone)}"><span class="home-progress-icon"><svg aria-hidden="true"><use href="#icon-wrench"/></svg></span><div><small>${escapeHtml(order.orderReference || order.requestReference || 'Service request')}</small><h3>${escapeHtml(order.service || 'Home service')}</h3><strong>${escapeHtml(stage.label)}</strong><p>${escapeHtml(stage.note)}</p></div></div><div class="home-inline-actions"><button class="button button--dark" type="button" data-job-detail="${escapeHtml(order.id)}">View progress</button><button class="button" type="button" data-route-button="messages">Message SMPLfix</button></div>`;
+  }
+
+  function calendarUrl(schedule, order) {
+    const compact = value => new Date(value).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const start = compact(schedule.proposedStart);
+    const end = compact(schedule.proposedEnd || new Date(new Date(schedule.proposedStart).getTime() + 3600000));
+    const title = encodeURIComponent(`SMPLfix: ${order?.service || 'Home service'}`);
+    const details = encodeURIComponent(`${order?.orderReference || order?.requestReference || 'Service appointment'} at ${address(currentProperty())}`);
+    return `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${title}&dates=${start}%2F${end}&details=${details}`;
+  }
+
+  function renderNextAppointment() {
+    const schedule = nextSchedule();
+    if (!schedule) {
+      elements.homeVisitContent.innerHTML = emptyMarkup('icon-calendar', 'No visit scheduled', 'Confirmed appointments will appear here.', true);
+      return;
+    }
+    const order = orderById(schedule.orderId);
+    elements.homeVisitContent.innerHTML = `<div class="home-visit-date"><span>${escapeHtml(date(schedule.proposedStart))}</span><strong>${escapeHtml(new Date(schedule.proposedStart).toLocaleTimeString('en-US', { timeZone: 'America/Phoenix', hour: 'numeric', minute: '2-digit' }))}</strong><small>Arizona time</small></div><div class="home-visit-details"><small>${escapeHtml(order?.orderReference || order?.requestReference || 'Scheduled service')}</small><h3>${escapeHtml(order?.service || 'Home service')}</h3><p>${escapeHtml(schedule.vendor?.name || 'Service professional confirming')} · ${escapeHtml(address(currentProperty()))}</p><div class="home-inline-actions"><button class="button button--dark" type="button" data-job-detail="${escapeHtml(order?.id || schedule.orderId)}">Appointment details</button><a class="button" href="${escapeHtml(calendarUrl(schedule, order))}" target="_blank" rel="noopener">Add to calendar</a>${order?.actions?.canReschedule ? `<button class="button" type="button" data-order-action="reschedule" data-order-id="${escapeHtml(order.id)}">Reschedule</button>` : ''}</div></div>`;
+  }
+
+  function renderHomeInsights() {
+    const readiness = propertyReadiness();
+    elements.homeReadinessBadge.textContent = `${readiness.percentage}% ready`;
+    elements.homeReadinessContent.innerHTML = `<div class="home-readiness-meter" aria-label="Property profile ${readiness.percentage}% complete"><span style="width:${readiness.percentage}%"></span></div>${readiness.missing.length ? `<p>Add these details to improve planning and reduce follow-up questions.</p><div class="home-readiness-tags">${readiness.missing.slice(0, 4).map(item => `<span>${escapeHtml(item)}</span>`).join('')}</div><button class="button" type="button" data-route-button="properties">Update property details</button>` : '<p>Your core property information is complete and ready for service planning.</p>'}`;
+    const items = state.homeInsights.maintenance.slice().sort((left, right) => new Date(left.dueAt || 8640000000000000) - new Date(right.dueAt || 8640000000000000));
+    elements.homeMaintenanceList.innerHTML = items.length ? items.slice(0, 3).map(item => `<article><span class="home-maintenance-icon"><svg aria-hidden="true"><use href="#icon-spark"/></svg></span><div><strong>${escapeHtml(item.title)}</strong><small>Every ${escapeHtml(item.frequencyMonths)} months</small></div><time>${escapeHtml(date(item.dueAt, { year: true }))}</time></article>`).join('') : emptyMarkup('icon-spark', 'No recurring care selected', 'Choose services in Autopilot to build your maintenance calendar.', true);
+  }
+
+  function renderRecentCompletion() {
+    const completed = propertyOrders().filter(isCompleted).sort((left, right) => new Date(right.completedAt || right.updatedAt) - new Date(left.completedAt || left.updatedAt))[0];
+    elements.homeCompletionPanel.hidden = !completed;
+    if (!completed) return;
+    const invoice = state.invoices.find(item => safeId(item.orderId) === safeId(completed.id));
+    elements.homeCompletionContent.innerHTML = `<span class="home-completion-icon"><svg aria-hidden="true"><use href="#icon-check"/></svg></span><div><small>Completed ${escapeHtml(date(completed.completedAt || completed.updatedAt, { year: true }))}</small><h3>${escapeHtml(completed.service || 'Home service')}</h3><p>${escapeHtml(completed.orderReference || completed.requestReference || 'Completed service')}${invoice ? ` · ${escapeHtml(requestedServicePaymentLabel(invoice))}` : ''}</p></div><div class="home-inline-actions"><button class="button button--dark" type="button" data-job-detail="${escapeHtml(completed.id)}">View service record</button>${invoice ? `<button class="button" type="button" data-invoice-detail="${escapeHtml(invoice.id)}">${requestedServicePaymentLabel(invoice) === 'Paid' ? 'View receipt' : 'View invoice'}</button>` : ''}<button class="button" type="button" data-book-again="${escapeHtml(completed.id)}">Book again</button></div>`;
+  }
+
+  async function loadHomeInsights() {
+    const propertyId = state.currentPropertyId;
+    if (!propertyId) { state.homeInsights = { maintenance: [], autopilot: null, notifications: [], unreadCount: 0, account: null }; renderHome(); return; }
+    const [maintenance, autopilot, notifications, account] = await Promise.allSettled([
+      window.APIService.getResidentialMaintenance(propertyId), window.APIService.getResidentialAutopilot(propertyId),
+      window.APIService.getResidentialNotifications(), window.APIService.getResidentialAccount()
+    ]);
+    if (safeId(state.currentPropertyId) !== safeId(propertyId)) return;
+    state.homeInsights = {
+      maintenance: maintenance.status === 'fulfilled' ? maintenance.value.items || [] : [],
+      autopilot: autopilot.status === 'fulfilled' ? autopilot.value.autopilot : null,
+      notifications: notifications.status === 'fulfilled' ? notifications.value.data || [] : [],
+      unreadCount: notifications.status === 'fulfilled' ? Number(notifications.value.unreadCount || 0) : 0,
+      account: account.status === 'fulfilled' ? account.value.account : null
+    };
+    renderHome();
   }
 
   function renderJobs() {
@@ -507,7 +632,34 @@
     const property = state.properties.find(item => safeId(item.id) === safeId(order?.propertyId));
     return property?.permissions?.approveEstimates === true
       && normalizeStatus(estimate.status) === 'sent'
-      && ['pending', ''].includes(normalizeStatus(estimate.decisionStatus));
+      && ['pending', ''].includes(normalizeStatus(estimate.decisionStatus))
+      && (!estimate.validUntil || new Date(estimate.validUntil).getTime() > Date.now());
+  }
+
+  function estimateStatus(estimate) {
+    const expired = estimate.validUntil && new Date(estimate.validUntil).getTime() <= Date.now();
+    const decision = normalizeStatus(estimate.decisionStatus);
+    if (normalizeStatus(estimate.status) === 'superseded') return { label: 'Replaced', tone: 'neutral', next: 'A newer version of this estimate is available.' };
+    if (normalizeStatus(estimate.status) === 'voided') return { label: 'Cancelled', tone: 'neutral', next: 'This estimate is no longer available for approval.' };
+    if (expired) return { label: 'Expired', tone: 'alert', next: 'Ask SMPLfix for a refreshed estimate before proceeding.' };
+    if (decision === 'approved') return { label: 'Approved', tone: 'complete', next: 'SMPLfix is coordinating the service schedule.' };
+    if (['changes-requested', 'request-changes'].includes(decision)) return { label: 'Changes requested', tone: 'action', next: 'SMPLfix is preparing a revised estimate.' };
+    return { label: 'Ready for review', tone: 'action', next: 'Review the scope and terms, then approve or request changes.' };
+  }
+
+  function estimateExpiryCopy(value) {
+    if (!value) return 'No expiration date';
+    const days = Math.ceil((new Date(value).setHours(23, 59, 59, 999) - Date.now()) / 86400000);
+    if (days < 0) return `Expired ${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'} ago`;
+    if (days === 0) return 'Expires today';
+    return `${days} day${days === 1 ? '' : 's'} remaining`;
+  }
+
+  function estimateDuration(value) {
+    if (!value) return 'To be confirmed';
+    if (typeof value === 'string' || typeof value === 'number') return String(value);
+    const amount = value.value || value.amount || value.quantity;
+    return amount ? `${amount} ${value.unit || 'hours'}` : 'To be confirmed';
   }
 
   function renderEstimatesPage() {
@@ -517,11 +669,11 @@
       elements.estimatesPageList.innerHTML = emptyMarkup('icon-file', 'No estimates yet', 'New estimates for this property will appear here.');
       return;
     }
-    elements.estimatesPageList.innerHTML = estimates.map(estimate => `<article class="transaction-card">
-      <div><strong>${escapeHtml(estimate.job?.service || 'Service estimate')}</strong><span>${escapeHtml(estimate.quoteReference || '')} · Sent ${escapeHtml(date(estimate.sentAt, { year: true }))}</span><small>${escapeHtml(titleCase(estimate.decisionStatus || estimate.status))}</small></div>
+    elements.estimatesPageList.innerHTML = estimates.map(estimate => { const status = estimateStatus(estimate); return `<article class="transaction-card estimate-list-card is-${escapeHtml(status.tone)}">
+      <div><span class="estimate-list-kicker">${escapeHtml(status.label)} · Revision ${escapeHtml(estimate.revisionNumber || 1)}</span><strong>${escapeHtml(estimate.job?.service || 'Service estimate')}</strong><span>${escapeHtml(estimate.quoteReference || '')} · Sent ${escapeHtml(date(estimate.sentAt, { year: true }))}</span><small>${escapeHtml(estimateExpiryCopy(estimate.validUntil))}</small></div>
       <div class="transaction-amount"><strong>${escapeHtml(money(estimate.clientTotal))}</strong><span>Client total</span></div>
       <div class="transaction-actions"><a class="button" href="/api/residential/estimates/${encodeURIComponent(estimate.id)}/pdf" target="_blank" rel="noopener">PDF</a><button class="button button--dark" type="button" data-estimate-detail="${escapeHtml(estimate.id)}">${canApproveEstimate(estimate) ? 'Review & decide' : 'View estimate'}</button></div>
-    </article>`).join('');
+    </article>`; }).join('');
   }
 
   function renderInvoicesPage() {
@@ -631,17 +783,35 @@
     } catch (error) { showToast(error?.message || 'Payment is processing. Refresh this page in a moment.'); }
   }
 
-  function renderEstimateDialog(estimate) {
+  function renderEstimateDialog(payload) {
+    const estimate = payload.estimate || payload;
     const contractor = estimate.contractor || {};
+    const status = estimateStatus(estimate);
+    const revisions = Array.isArray(payload.revisions) ? [...payload.revisions].reverse() : [];
+    const documents = Array.isArray(payload.supportingDocuments) ? payload.supportingDocuments : [];
+    const decision = payload.decision || null;
+    const priceBreakdown = Array.isArray(estimate.priceBreakdown) ? estimate.priceBreakdown : [];
     elements.estimateDialogTitle.textContent = estimate.job?.service || 'Estimate';
     elements.estimateDialogReference.textContent = estimate.quoteReference || '';
-    elements.estimateDialogBody.innerHTML = `<div class="transaction-summary">
-      <div><small>Total</small><strong>${escapeHtml(money(estimate.clientTotal))}</strong></div><div><small>Valid until</small><strong>${escapeHtml(date(estimate.validUntil, { year: true }))}</strong></div><div><small>Earliest availability</small><strong>${escapeHtml(date(estimate.earliestAvailableDate, { year: true }))}</strong></div>
-    </div>
-    <div class="transaction-copy"><h3>Scope of work</h3>${escapeHtml(estimate.scopeOfWork || 'Scope details pending.')}</div>
-    <div class="transaction-copy"><h3>Contractor</h3>${escapeHtml(contractor.name || 'Contractor pending')}${contractor.rocNumber ? ` · ROC ${escapeHtml(contractor.rocNumber)}` : ''}</div>
-    <div class="transaction-copy"><h3>Terms and conditions</h3>${escapeHtml(estimate.termsAndConditions || 'No additional terms.')}</div>
-    ${contractor.disclosure ? `<div class="transaction-copy"><h3>Contractor disclosure</h3>${escapeHtml(contractor.disclosure)}</div>` : ''}`;
+    elements.estimateDialogBody.innerHTML = `<section class="estimate-review-hero is-${escapeHtml(status.tone)}"><div><span class="estimate-status-badge">${escapeHtml(status.label)}</span><strong>${escapeHtml(money(estimate.clientTotal))}</strong><p>${escapeHtml(status.next)}</p></div><a class="button" href="${escapeHtml(estimate.pdfUrl)}" target="_blank" rel="noopener">Open estimate PDF</a></section>
+      <section class="estimate-summary-grid"><article><span>Valid until</span><strong>${escapeHtml(date(estimate.validUntil, { year: true }))}</strong><small>${escapeHtml(estimateExpiryCopy(estimate.validUntil))}</small></article><article><span>Earliest availability</span><strong>${escapeHtml(date(estimate.earliestAvailableDate, { year: true }))}</strong><small>Scheduling follows approval</small></article><article><span>Estimated duration</span><strong>${escapeHtml(estimateDuration(estimate.estimatedDuration))}</strong><small>May vary with site conditions</small></article></section>
+      <section class="estimate-review-grid">
+        <div class="estimate-review-main">
+          <article class="estimate-review-section"><div class="estimate-section-heading"><span>Price</span><h3>What you are paying for</h3></div><div class="estimate-price-list">${priceBreakdown.map(item => `<div class="estimate-line-item"><div><strong>${escapeHtml(item.label || 'Service')}</strong>${item.description ? `<p>${escapeHtml(item.description)}</p>` : ''}</div><strong>${escapeHtml(money(item.amount))}</strong></div>`).join('') || '<p class="estimate-muted">The complete price details are included in the estimate PDF.</p>'}<div class="estimate-total-row"><span>Client total</span><strong>${escapeHtml(money(estimate.clientTotal))}</strong></div></div></article>
+          <article class="estimate-review-section"><div class="estimate-section-heading"><span>Work plan</span><h3>Scope of work</h3></div><p class="estimate-copy">${escapeHtml(estimate.scopeOfWork || 'Scope details pending.')}</p>${estimate.exclusionsConditions ? `<div class="estimate-note"><strong>Exclusions and conditions</strong><p>${escapeHtml(estimate.exclusionsConditions)}</p></div>` : ''}${estimate.siteAccessRequired || estimate.accessNotes ? `<div class="estimate-note"><strong>Site access</strong><p>${escapeHtml(estimate.accessNotes || 'Site access is required to complete this work.')}</p></div>` : ''}</article>
+          <details class="estimate-review-section estimate-terms"><summary>Terms, conditions, and contractor disclosure</summary><div><p class="estimate-copy">${escapeHtml(estimate.termsAndConditions || 'No additional terms.')}</p>${contractor.disclosure ? `<div class="estimate-note"><strong>Contractor disclosure</strong><p>${escapeHtml(contractor.disclosure)}</p></div>` : ''}</div></details>
+        </div>
+        <aside class="estimate-review-aside">
+          <article class="estimate-review-section"><div class="estimate-section-heading"><span>Service professional</span><h3>${escapeHtml(contractor.name || 'Contractor pending')}</h3></div><dl class="estimate-facts"><div><dt>License</dt><dd>${escapeHtml(contractor.rocNumber ? `ROC ${contractor.rocNumber}` : 'Pending')}</dd></div>${contractor.licenseType ? `<div><dt>Classification</dt><dd>${escapeHtml(contractor.licenseType)}</dd></div>` : ''}</dl></article>
+          ${documents.length ? `<article class="estimate-review-section"><div class="estimate-section-heading"><span>Files</span><h3>Supporting documents</h3></div><div class="estimate-document-list">${documents.map(document => `<a href="${escapeHtml(document.downloadUrl)}" target="_blank" rel="noopener"><span>${escapeHtml(document.name || 'Document')}</span><small>View file</small></a>`).join('')}</div></article>` : ''}
+          ${revisions.length ? `<article class="estimate-review-section"><div class="estimate-section-heading"><span>History</span><h3>Estimate revisions</h3></div><ol class="estimate-revision-list">${revisions.map(revision => `<li class="${safeId(revision.id) === safeId(estimate.id) ? 'is-current' : ''}"><div><strong>Revision ${escapeHtml(revision.revisionNumber || 1)}</strong><span>${escapeHtml(money(revision.clientTotal))}</span></div><small>${escapeHtml(date(revision.sentAt, { year: true }))}${revision.status ? ` · ${escapeHtml(titleCase(revision.status))}` : ''}</small>${revision.changes?.length ? `<ul>${revision.changes.map(change => `<li>${escapeHtml(change)}</li>`).join('')}</ul>` : '<p>Original estimate</p>'}</li>`).join('')}</ol></article>` : ''}
+        </aside>
+      </section>
+      ${decision ? `<section class="estimate-decision-confirmation"><div><span>${decision.decision === 'approved' ? 'Decision recorded' : 'Update requested'}</span><strong>${decision.decision === 'approved' ? `Approved by ${escapeHtml(decision.typedName || 'customer')}` : 'Changes requested'}</strong><p>${escapeHtml(date(decision.decisionAt, { year: true }))}${decision.changeRequestMessage ? ` · ${escapeHtml(decision.changeRequestMessage)}` : ''}</p></div>${decision.approvalPdfUrl ? `<a class="button" href="${escapeHtml(decision.approvalPdfUrl)}" target="_blank" rel="noopener">Approval confirmation</a>` : ''}</section>` : ''}`;
+    state.currentEstimateOrderId = safeId(estimate.orderId);
+    state.currentEstimateReference = estimate.quoteReference || '';
+    elements.estimateQuestionForm.hidden = !state.currentEstimateOrderId;
+    elements.estimateQuestionForm.reset();
     const actionable = canApproveEstimate(estimate);
     elements.estimateDecisionForm.hidden = !actionable;
     elements.approveEstimateButton.hidden = false;
@@ -658,8 +828,22 @@
     try {
       const response = await window.APIService.getResidentialEstimate(estimateId);
       state.currentEstimateId = safeId(estimateId);
-      renderEstimateDialog(response.estimate);
+      renderEstimateDialog(response);
     } catch (error) { showToast(error?.message || 'Estimate details are unavailable.'); }
+  }
+
+  async function submitEstimateQuestion(event) {
+    event.preventDefault();
+    const button = elements.estimateQuestionForm.querySelector('button[type="submit"]');
+    const question = elements.estimateQuestion.value.trim();
+    if (!state.currentEstimateOrderId || question.length < 3) return;
+    setButtonBusy(button, true, 'Sending…');
+    try {
+      await window.APIService.sendResidentialMessage(state.currentEstimateOrderId, `Question about estimate ${state.currentEstimateReference || ''}:\n${question}`);
+      elements.estimateQuestionForm.reset();
+      showToast('Your estimate question was sent to SMPLfix.');
+    } catch (error) { showToast(error?.message || 'We could not send your question.'); }
+    finally { setButtonBusy(button, false); }
   }
 
   function prepareEstimateDecision(action) {
@@ -821,6 +1005,11 @@
     elements.welcomeAddress.textContent = property ? `Here’s what’s happening at ${address(property)}.` : 'Connect a property to begin managing your home.';
     renderEstimates();
     renderMetrics();
+    renderActionCenter();
+    renderHomeProgress();
+    renderNextAppointment();
+    renderHomeInsights();
+    renderRecentCompletion();
     renderJobs();
     renderActivity();
     renderBookAgain();
@@ -843,6 +1032,58 @@
 
   function propertyEmpty(message) {
     return `<div class="property-record-empty">${escapeHtml(message)}</div>`;
+  }
+
+  function selectPropertyTab(tab, { focus = false } = {}) {
+    const available = [...document.querySelectorAll('[data-property-tab]')];
+    if (!available.some(button => button.dataset.propertyTab === tab)) tab = 'overview';
+    state.propertyTab = tab;
+    available.forEach(button => {
+      const active = button.dataset.propertyTab === tab;
+      button.setAttribute('aria-selected', String(active));
+      button.tabIndex = active ? 0 : -1;
+      if (active && focus) button.focus();
+    });
+    document.querySelectorAll('[data-property-panel]').forEach(panel => { panel.hidden = panel.dataset.propertyPanel !== tab; });
+  }
+
+  function renderPropertyHealth(property, maintenance = [], orders = []) {
+    const readiness = propertyReadiness(property);
+    const due = maintenance.filter(item => item.status === 'due' || (item.dueAt && new Date(item.dueAt) <= new Date(Date.now() + 30 * 86400000))).length;
+    const open = orders.filter(order => !isCompleted(order) && !isCancelled(order)).length;
+    const verified = property?.ownershipVerification?.status === 'verified';
+    elements.propertyHealthOverview.innerHTML = `<article><span class="property-health-icon"><svg aria-hidden="true"><use href="#icon-home"/></svg></span><div><small>Profile readiness</small><strong>${readiness.percentage}%</strong><p>${readiness.missing.length ? `${readiness.missing.length} details can still be added` : 'Core property details complete'}</p></div></article><article><span class="property-health-icon"><svg aria-hidden="true"><use href="#icon-wrench"/></svg></span><div><small>Open services</small><strong>${open}</strong><p>${open ? 'Work currently being coordinated' : 'No active service requests'}</p></div></article><article><span class="property-health-icon"><svg aria-hidden="true"><use href="#icon-calendar"/></svg></span><div><small>Maintenance due</small><strong>${due}</strong><p>${due ? 'Due within the next 30 days' : 'No recurring care due soon'}</p></div></article><article><span class="property-health-icon"><svg aria-hidden="true"><use href="#icon-check"/></svg></span><div><small>Ownership</small><strong>${verified ? 'Verified' : 'Review'}</strong><p>${verified ? 'Ownership record verified' : 'Upload proof in Property Passport'}</p></div></article>`;
+  }
+
+  function populateAccessForm(access = {}) {
+    const form = elements.propertyAccessForm;
+    if (!form) return;
+    for (const name of ['preferredEntrance', 'gateInstructions', 'lockboxInstructions', 'parkingInstructions', 'alarmInstructions', 'petInformation', 'occupancyStatus', 'accessibilityNotes', 'emergencyContactName', 'emergencyContactPhone', 'waterShutoffLocation', 'electricalPanelLocation', 'gasShutoffLocation']) {
+      if (form.elements[name]) form.elements[name].value = access[name] || '';
+    }
+    form.elements.someoneUsuallyHome.checked = access.someoneUsuallyHome === true;
+  }
+
+  function renderHomeRecords(records = state.propertyHomeRecords) {
+    state.propertyHomeRecords = records || { systems: [], warranties: [], access: {} };
+    const systems = state.propertyHomeRecords.systems || [];
+    const warranties = state.propertyHomeRecords.warranties || [];
+    elements.homeSystemsList.innerHTML = systems.length ? systems.map(system => propertyRecordRow(
+      system.name, `${system.type}${system.location ? ` · ${system.location}` : ''}${system.manufacturer ? ` · ${system.manufacturer} ${system.model || ''}` : ''}`,
+      system.installedAt ? `Installed ${date(system.installedAt, { year: true })}` : '', `<button type="button" data-remove-home-system="${escapeHtml(system.id)}">Remove</button>`
+    )).join('') : propertyEmpty('No systems or appliances recorded yet.');
+    elements.warrantySystem.innerHTML = '<option value="">General property warranty</option>' + systems.map(system => `<option value="${escapeHtml(system.id)}">${escapeHtml(system.name)}</option>`).join('');
+    elements.propertyWarrantiesList.innerHTML = warranties.length ? warranties.map(warranty => {
+      const system = systems.find(item => safeId(item.id) === safeId(warranty.systemId));
+      const expired = warranty.expiresAt && new Date(warranty.expiresAt) < new Date();
+      return propertyRecordRow(warranty.title, `${warranty.provider || 'Provider not specified'}${system ? ` · ${system.name}` : ''}${warranty.coverage ? ` · ${warranty.coverage}` : ''}`, expired ? 'Expired' : warranty.expiresAt ? `Expires ${date(warranty.expiresAt, { year: true })}` : 'No expiry', `<button type="button" data-remove-warranty="${escapeHtml(warranty.id)}">Remove</button>`);
+    }).join('') : propertyEmpty('No warranties recorded yet.');
+    populateAccessForm(state.propertyHomeRecords.access || {});
+  }
+
+  function renderPropertyActivity(propertyId, orderIds) {
+    const items = state.activity.filter(item => safeId(item.propertyId) === safeId(propertyId) || orderIds.has(safeId(item.orderId)));
+    elements.propertyActivityList.innerHTML = items.length ? items.slice(0, 30).map(item => `<li class="activity-item"><strong>${escapeHtml(item.title || 'Property update')}</strong><span>${escapeHtml(item.summary || '')}</span><time>${escapeHtml(relativeTime(item.occurredAt))}</time></li>`).join('') : emptyMarkup('icon-clock', 'No activity yet', 'Property changes and service updates will appear here.', true);
   }
 
   function propertyRecordRow(title, detail, status = '', action = '') {
@@ -939,6 +1180,31 @@
     }
   }
 
+  async function submitHomeSystem(event) {
+    event.preventDefault(); const form = event.currentTarget; if (!form.reportValidity()) return;
+    setButtonBusy(form.querySelector('button[type="submit"]'), true, 'Adding…');
+    try { const response = await window.APIService.addResidentialHomeSystem(state.currentPropertyId, Object.fromEntries(new FormData(form))); form.reset(); renderHomeRecords(response); showToast('Home system added.'); }
+    catch (error) { showToast(error.message || 'Home system could not be added.'); }
+    finally { setButtonBusy(form.querySelector('button[type="submit"]'), false); }
+  }
+
+  async function submitWarranty(event) {
+    event.preventDefault(); const form = event.currentTarget; if (!form.reportValidity()) return;
+    setButtonBusy(form.querySelector('button[type="submit"]'), true, 'Adding…');
+    try { const response = await window.APIService.addResidentialWarranty(state.currentPropertyId, Object.fromEntries(new FormData(form))); form.reset(); renderHomeRecords(response); showToast('Warranty added.'); }
+    catch (error) { showToast(error.message || 'Warranty could not be added.'); }
+    finally { setButtonBusy(form.querySelector('button[type="submit"]'), false); }
+  }
+
+  async function submitPropertyAccess(event) {
+    event.preventDefault(); const form = event.currentTarget; if (!form.reportValidity()) return;
+    const payload = Object.fromEntries(new FormData(form)); payload.someoneUsuallyHome = form.elements.someoneUsuallyHome.checked;
+    setButtonBusy(form.querySelector('button[type="submit"]'), true, 'Saving…');
+    try { const response = await window.APIService.updateResidentialAccess(state.currentPropertyId, payload); renderHomeRecords(response); showToast('Private access and safety information saved.'); }
+    catch (error) { showToast(error.message || 'Access information could not be saved.'); }
+    finally { setButtonBusy(form.querySelector('button[type="submit"]'), false); }
+  }
+
   async function showPropertyDetail(propertyId, { focus = true } = {}) {
     if (!state.properties.some(property => safeId(property.id) === safeId(propertyId))) return;
     state.currentPropertyId = safeId(propertyId);
@@ -946,6 +1212,7 @@
     renderPropertyList();
     renderHome();
     elements.propertyDetail.hidden = false;
+    selectPropertyTab(state.propertyTab);
     const selectedProperty = currentProperty();
     elements.propertyDetailTitle.textContent = selectedProperty?.label || 'Property details';
     elements.propertyDetailAddress.textContent = address(selectedProperty);
@@ -955,10 +1222,10 @@
       elements.propertyDetail.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
     }
     elements.propertyDetail.setAttribute('aria-busy', 'true');
-    const recordTargets = [elements.propertyCoreDetails, elements.requestedServicesList, elements.propertyRequestsList, elements.propertyJobsList, elements.propertyAppointmentsList, elements.serviceHistoryList, elements.propertyCompletionPhotos, elements.propertyServiceNotes, elements.propertyInvoicesList, elements.propertyDocumentsList, elements.propertyMaintenanceList, elements.propertyUtilitiesList, elements.propertyAutopilotSummary];
+    const recordTargets = [elements.propertyCoreDetails, elements.requestedServicesList, elements.propertyRequestsList, elements.propertyJobsList, elements.propertyAppointmentsList, elements.serviceHistoryList, elements.propertyCompletionPhotos, elements.propertyServiceNotes, elements.propertyInvoicesList, elements.propertyDocumentsList, elements.propertyMaintenanceList, elements.propertyUtilitiesList, elements.propertyAutopilotSummary, elements.homeSystemsList, elements.propertyWarrantiesList, elements.propertyActivityList];
     recordTargets.forEach(target => { target.innerHTML = propertyEmpty('Loading property record…'); });
     try {
-      const [detail, ordersPayload, schedulesPayload, invoicesPayload, passportResult, maintenanceResult, utilitiesResult, autopilotResult] = await Promise.all([
+      const [detail, ordersPayload, schedulesPayload, invoicesPayload, passportResult, maintenanceResult, utilitiesResult, autopilotResult, homeRecords] = await Promise.all([
         window.APIService.getResidentialProperty(propertyId),
         window.APIService.getResidentialOrders(`propertyId=${encodeURIComponent(propertyId)}&limit=100`),
         window.APIService.getResidentialSchedules(`propertyId=${encodeURIComponent(propertyId)}&limit=100`),
@@ -966,7 +1233,8 @@
         window.APIService.getResidentialPassport(propertyId).catch(() => ({ entries: [], documents: [] })),
         window.APIService.getResidentialMaintenance(propertyId).catch(() => ({ items: [] })),
         window.APIService.getResidentialUtilities(propertyId).catch(() => ({ data: [] })),
-        window.APIService.getResidentialAutopilot(propertyId).catch(() => ({ autopilot: null }))
+        window.APIService.getResidentialAutopilot(propertyId).catch(() => ({ autopilot: null })),
+        window.APIService.getResidentialHomeRecords(propertyId).catch(() => ({ systems: [], warranties: [], access: {} }))
       ]);
       const property = detail.property || currentProperty();
       if (safeId(propertyId) !== safeId(state.currentPropertyId)) return;
@@ -989,6 +1257,9 @@
       elements.propertyInvoiceCount.textContent = invoices.length;
       const propertyDocuments = [...(property?.documents || []), ...(passportResult.documents || [])];
       elements.propertyDocumentCount.textContent = propertyDocuments.length;
+      renderPropertyHealth(property, maintenanceResult.items || [], orders);
+      renderHomeRecords(homeRecords);
+      renderPropertyActivity(propertyId, orderIds);
 
         const display = value => value === false ? 'No' : value === true ? 'Yes' : String(value);
       const facts = [
@@ -1148,6 +1419,7 @@
       elements.unauthorized.hidden = true;
       renderAll();
       navigate(routeFromHash(), { focus: false });
+      await loadHomeInsights();
       await confirmReturnedInvoicePayment();
       window.dispatchEvent(new CustomEvent('residential:loaded'));
     } catch (error) {
@@ -1184,6 +1456,10 @@
     });
     elements.editPropertyButton.addEventListener('click', openEditProperty);
     elements.editPropertyForm.addEventListener('submit', submitPropertyEdit);
+    elements.propertyRequestServiceButton.addEventListener('click', () => openRequestDialog('standard'));
+    elements.homeSystemForm.addEventListener('submit', submitHomeSystem);
+    elements.warrantyForm.addEventListener('submit', submitWarranty);
+    elements.propertyAccessForm.addEventListener('submit', submitPropertyAccess);
     window.addEventListener('hashchange', () => navigate(routeFromHash()));
     window.addEventListener('online', () => { setOffline(false); loadPortal(); });
     window.addEventListener('offline', () => setOffline(true));
@@ -1196,6 +1472,7 @@
     elements.openEmergencyButton.addEventListener('click', () => openRequestDialog('emergency'));
     elements.requestForm.addEventListener('submit', submitServiceRequest);
     elements.orderActionForm.addEventListener('submit', submitOrderUpdate);
+    elements.estimateQuestionForm.addEventListener('submit', submitEstimateQuestion);
     elements.estimateDecisionForm.addEventListener('submit', submitEstimateDecision);
     elements.approveEstimateButton.addEventListener('click', () => prepareEstimateDecision('approve'));
     elements.requestEstimateChangesButton.addEventListener('click', () => prepareEstimateDecision('request_changes'));
@@ -1240,6 +1517,7 @@
       state.currentPropertyId = propertyId;
       renderHome();
       renderPropertyList();
+      loadHomeInsights();
           if (state.route === 'properties') showPropertyDetail(propertyId, { focus: false });
           if (state.route === 'billing') loadBilling();
           window.dispatchEvent(new CustomEvent('residential:property-changed', { detail: { propertyId, route: state.route } }));
@@ -1253,7 +1531,7 @@
       elements.logout.disabled = true;
       try { await window.APIService.logout(); } finally { window.location.replace('/pages/login.html'); }
     });
-    document.addEventListener('click', event => {
+    document.addEventListener('click', async event => {
       const closeDialogButton = event.target.closest('[data-close-dialog]');
       if (closeDialogButton) {
         closeDialog(byId(closeDialogButton.dataset.closeDialog));
@@ -1265,6 +1543,20 @@
       if (detailButton) showPropertyDetail(detailButton.dataset.propertyDetail);
       const propertyRouteButton = event.target.closest('[data-property-route]');
       if (propertyRouteButton) window.location.hash = propertyRouteButton.dataset.propertyRoute;
+      const propertyTabButton = event.target.closest('[data-property-tab]');
+      if (propertyTabButton) selectPropertyTab(propertyTabButton.dataset.propertyTab, { focus: true });
+      const removeSystemButton = event.target.closest('[data-remove-home-system]');
+      if (removeSystemButton && window.confirm('Remove this home system and its linked warranties?')) {
+        removeSystemButton.disabled = true;
+        try { renderHomeRecords(await window.APIService.removeResidentialHomeSystem(state.currentPropertyId, removeSystemButton.dataset.removeHomeSystem)); showToast('Home system removed.'); }
+        catch (error) { showToast(error.message || 'Home system could not be removed.'); removeSystemButton.disabled = false; }
+      }
+      const removeWarrantyButton = event.target.closest('[data-remove-warranty]');
+      if (removeWarrantyButton && window.confirm('Remove this warranty record?')) {
+        removeWarrantyButton.disabled = true;
+        try { renderHomeRecords(await window.APIService.removeResidentialWarranty(state.currentPropertyId, removeWarrantyButton.dataset.removeWarranty)); showToast('Warranty removed.'); }
+        catch (error) { showToast(error.message || 'Warranty could not be removed.'); removeWarrantyButton.disabled = false; }
+      }
       const propertyDetailsToggle = event.target.closest('[data-expand-property-details]');
       if (propertyDetailsToggle) setPropertyDetailsExpanded(propertyDetailsToggle.dataset.expandPropertyDetails, propertyDetailsToggle.getAttribute('aria-expanded') !== 'true');
       const bookAgainButton = event.target.closest('[data-book-again]');
@@ -1304,18 +1596,23 @@
       sidebarName: byId('sidebarName'), sidebarEmail: byId('sidebarEmail'), sidebarAvatar: byId('sidebarAvatar'),
       accountButton: byId('accountButton'), accountMenu: byId('accountMenu'), logout: byId('logoutButton'),
       estimateCount: byId('estimateCount'), estimateList: byId('estimateList'), activeJobCount: byId('activeJobCount'),
-      activeJobCaption: byId('activeJobCaption'), nextVisitDate: byId('nextVisitDate'), nextVisitCaption: byId('nextVisitCaption'),
-      propertyCount: byId('propertyCount'), activeJobsList: byId('activeJobsList'), activityList: byId('activityList'),
+      activeJobCaption: byId('activeJobCaption'), homeAmountDue: byId('homeAmountDue'), homeAmountDueCaption: byId('homeAmountDueCaption'),
+      homeMaintenanceDue: byId('homeMaintenanceDue'), homeMaintenanceCaption: byId('homeMaintenanceCaption'), propertyCount: byId('propertyCount'),
+      homeActionCount: byId('homeActionCount'), homeActionList: byId('homeActionList'), homeProgressContent: byId('homeProgressContent'), homeVisitContent: byId('homeVisitContent'),
+      homeReadinessBadge: byId('homeReadinessBadge'), homeReadinessContent: byId('homeReadinessContent'), homeMaintenanceList: byId('homeMaintenanceList'),
+      homeCompletionPanel: byId('homeCompletionPanel'), homeCompletionContent: byId('homeCompletionContent'), activeJobsList: byId('activeJobsList'), activityList: byId('activityList'),
       bookAgainList: byId('bookAgainList'), propertyList: byId('propertyList'), propertyDetail: byId('propertyDetail'),
       propertyDetailTitle: byId('propertyDetailTitle'), propertyDetailAddress: byId('propertyDetailAddress'), propertyDetailStatus: byId('propertyDetailStatus'),
-      editPropertyButton: byId('editPropertyButton'), editPropertyDialog: byId('editPropertyDialog'), editPropertyForm: byId('editPropertyForm'),
+      editPropertyButton: byId('editPropertyButton'), propertyRequestServiceButton: byId('propertyRequestServiceButton'), editPropertyDialog: byId('editPropertyDialog'), editPropertyForm: byId('editPropertyForm'),
       editPropertyError: byId('editPropertyError'), updatePropertyButton: byId('updatePropertyButton'),
       propertyOpenJobs: byId('propertyOpenJobs'), propertyCompletedJobs: byId('propertyCompletedJobs'), propertyAppointmentCount: byId('propertyAppointmentCount'),
       propertyInvoiceCount: byId('propertyInvoiceCount'), propertyDocumentCount: byId('propertyDocumentCount'), propertyCoreDetails: byId('propertyCoreDetails'),
       requestedServicesList: byId('requestedServicesList'), propertyRequestsList: byId('propertyRequestsList'), propertyJobsList: byId('propertyJobsList'), propertyAppointmentsList: byId('propertyAppointmentsList'),
       serviceHistoryList: byId('serviceHistoryList'), propertyCompletionPhotos: byId('propertyCompletionPhotos'), propertyServiceNotes: byId('propertyServiceNotes'),
       propertyInvoicesList: byId('propertyInvoicesList'), propertyDocumentsList: byId('propertyDocumentsList'), propertyMaintenanceList: byId('propertyMaintenanceList'),
-      propertyUtilitiesList: byId('propertyUtilitiesList'), propertyAutopilotSummary: byId('propertyAutopilotSummary'), toast: byId('portalToast'), routeStatus: byId('routeStatus'),
+      propertyUtilitiesList: byId('propertyUtilitiesList'), propertyAutopilotSummary: byId('propertyAutopilotSummary'), propertyHealthOverview: byId('propertyHealthOverview'),
+      homeSystemForm: byId('homeSystemForm'), homeSystemsList: byId('homeSystemsList'), warrantyForm: byId('warrantyForm'), warrantySystem: byId('warrantySystem'), propertyWarrantiesList: byId('propertyWarrantiesList'),
+      propertyAccessForm: byId('propertyAccessForm'), propertyActivityList: byId('propertyActivityList'), toast: byId('portalToast'), routeStatus: byId('routeStatus'),
       openRequestButton: byId('openRequestButton'), openEmergencyButton: byId('openEmergencyButton'),
       requestDialog: byId('requestDialog'), requestForm: byId('requestForm'), requestProperty: byId('requestProperty'),
       requestDialogTitle: byId('requestDialogTitle'), requestDialogDescription: byId('requestDialogDescription'),
@@ -1329,6 +1626,7 @@
       invoiceDialog: byId('invoiceDialog'), invoiceDialogTitle: byId('invoiceDialogTitle'), invoiceDialogReference: byId('invoiceDialogReference'),
       invoiceDialogBody: byId('invoiceDialogBody'), invoiceDialogPdf: byId('invoiceDialogPdf'), invoiceDialogReceipt: byId('invoiceDialogReceipt'), payInvoiceButton: byId('payInvoiceButton'),
       estimateDialog: byId('estimateDialog'), estimateDialogTitle: byId('estimateDialogTitle'), estimateDialogReference: byId('estimateDialogReference'), estimateDialogBody: byId('estimateDialogBody'),
+      estimateQuestionForm: byId('estimateQuestionForm'), estimateQuestion: byId('estimateQuestion'),
       estimateDecisionForm: byId('estimateDecisionForm'), estimateDecisionAction: byId('estimateDecisionAction'), estimateTypedName: byId('estimateTypedName'),
       estimateChangesField: byId('estimateChangesField'), estimateChanges: byId('estimateChanges'), estimateConsent: byId('estimateConsent'), estimateTermsAccepted: byId('estimateTermsAccepted'),
       estimateDecisionError: byId('estimateDecisionError'), requestEstimateChangesButton: byId('requestEstimateChangesButton'), approveEstimateButton: byId('approveEstimateButton'), submitEstimateDecision: byId('submitEstimateDecision'),

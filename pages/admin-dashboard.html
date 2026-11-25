@@ -40,6 +40,7 @@
     <link rel="stylesheet" href="../assets/css/workflow-center.css?v=20260806-workflow-monochrome">
     <link rel="stylesheet" href="../assets/css/agent-requests-admin.css?v=20261020-registered-agents">
     <link rel="stylesheet" href="../assets/css/agent-directory-admin.css?v=20261020-agent-directory">
+    <link rel="stylesheet" href="../assets/css/agent-availability-admin.css?v=20261125-agent-availability">
     <link rel="stylesheet" href="../assets/css/commercial-setup-admin.css?v=20261026-commercial-setup">
     <link rel="stylesheet" href="../assets/css/portal-accounts-admin.css?v=20261027-portal-accounts">
     <link rel="stylesheet" href="../assets/css/incoming-quotes.css?v=20260806-workflow-monochrome">
@@ -1026,6 +1027,20 @@
             </div>
             <div id="agentsStatusText" class="agent-directory-status" role="status" aria-live="polite"></div>
             <div id="agentsList" class="agent-directory-list"></div>
+            <section class="agent-availability-admin" aria-labelledby="agentAvailabilityTitle">
+                <div class="agent-availability-heading"><div><p class="page-eyebrow">Scheduling operations</p><h2 id="agentAvailabilityTitle">Confirmed Vendor Availability</h2><p>Publish only verified windows. Agent requests remain unreserved until staff confirms them.</p></div><button class="btn-secondary" id="agentAvailabilityRefresh" type="button">Refresh</button></div>
+                <form id="agentAvailabilityForm" class="agent-availability-form">
+                    <label>Vendor<select id="agentAvailabilityVendor" required><option value="">Select vendor</option></select></label>
+                    <label>Service<select id="agentAvailabilityService" required><option value="">Select service</option><option>Appliance</option><option>Electrical</option><option>General Handyman</option><option>HVAC</option><option>Landscaping</option><option>Pest Control</option><option>Plumbing</option><option>Pool</option><option>Roofing</option><option>Other</option></select></label>
+                    <label>ZIP codes<input id="agentAvailabilityZips" required placeholder="85001, 85281"></label>
+                    <label>Starts (Arizona time)<input id="agentAvailabilityStarts" type="datetime-local" required></label><label>Ends (Arizona time)<input id="agentAvailabilityEnds" type="datetime-local" required></label>
+                    <button class="btn-primary" type="submit">Publish availability</button>
+                </form>
+                <div id="agentAvailabilityStatus" class="agent-directory-status" role="status" aria-live="polite"></div>
+                <div id="agentOperationsHealth" class="agent-directory-metrics" aria-label="Agent portal operations health"></div>
+                <div class="agent-availability-columns"><div><h3>Published windows</h3><div id="agentAvailabilityList"></div></div><div><h3>Agent scheduling requests</h3><div id="agentAvailabilityRequestList"></div></div></div>
+                <details class="agent-calendar-connections"><summary>External calendar connections</summary><form id="agentCalendarConnectionForm" class="agent-availability-form"><label>Vendor<select id="agentCalendarVendor" required><option value="">Select vendor</option></select></label><label>Provider<select id="agentCalendarProvider"><option value="generic_json">Generic JSON provider</option><option value="manual">Manual only</option></select></label><label>Calendar ID<input id="agentCalendarId" required></label><label>Credential key<input id="agentCalendarCredential" placeholder="SMPLFIX_PRIMARY"></label><button class="btn-secondary" type="submit">Connect</button></form><div id="agentCalendarConnectionList"></div></details>
+            </section>
         </section>
 
         <section id="agent-detail" class="content-section agent-detail-section" aria-labelledby="agentDetailTitle">
@@ -4990,6 +5005,7 @@
     <script src="../assets/js/dashboard-script.js?v=20261010-autopilot-confirm-work"></script>
     <script src="../assets/js/agent-requests-admin.js?v=20261020-registered-agents"></script>
     <script src="../assets/js/agent-directory-admin.js?v=20261020-agent-directory"></script>
+    <script src="../assets/js/agent-availability-admin.js?v=20261125-agent-availability"></script>
     <script src="../assets/js/commercial-setup-admin.js?v=20261026-commercial-setup"></script>
     <script src="../assets/js/portal-accounts-admin.js?v=20261027-portal-accounts"></script>
     <script src="../assets/js/autopilot-admin.js?v=20261011-autopilot-row-cleanup"></script>

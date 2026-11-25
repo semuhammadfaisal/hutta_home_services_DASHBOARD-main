@@ -132,7 +132,6 @@ router.post('/properties/:propertyId/services/:serviceKey/orders', authenticateT
       });
     }
 
-    service.nextDueAt = scheduledAt;
     profile.history.push({ action: 'autopilot_order_confirmed', actorId: req.user.userId, summary: `${service.label} confirmed for ${req.body.scheduledDate} at $${amount.toFixed(2)} (${order.orderId})` });
     await profile.save();
     res.status(existing ? 200 : 201).json({ order: { id: String(order._id), orderId: order.orderId, status: order.status, amount: order.amount, scheduleDate: order.scheduleDate }, message: `${service.label} confirmed` });

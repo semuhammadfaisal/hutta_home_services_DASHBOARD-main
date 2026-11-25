@@ -10,7 +10,9 @@ const IncomingQuote = require('../models/IncomingQuote');
 const Notification = require('../models/Notification');
 const Order = require('../models/Order');
 const OutgoingQuote = require('../models/OutgoingQuote');
+const PortalActivity = require('../models/PortalActivity');
 const QuoteSettings = require('../models/QuoteSettings');
+const ResidentialPropertyProfile = require('../models/ResidentialPropertyProfile');
 const SecurityAuditEvent = require('../models/SecurityAuditEvent');
 const Vendor = require('../models/Vendor');
 const User = require('../models/User');
@@ -45,6 +47,17 @@ const STAGE4_EMAIL_TYPES = [
   'customer_quote_change_confirmation',
   'staff_quote_change_alert'
 ];
+const AUTOPILOT_APPROVAL_CONSENT = 'I authorize SMPLfix to automatically approve enabled maintenance services up to the selected per-service threshold. I can disable or change this authorization at any time.';
+
+async function approvedAutopilotService(order, quote, session) {
+  if (!String(order.requestReference || '').startsWith('AUTOPILOT:')) return null;
+  const serviceKey = String(order.requestReference).split(':')[2];
+  const profile = await ResidentialPropertyProfile.findOne({ propertyId: order.propertyId, customerId: order.customerId, 'autopilot.enabled': true, 'autopilot.autoApprovalEnabled': true }).session(session);
+  const service = profile?.autopilot?.services?.find(item => item.key === serviceKey && item.enabled);
+  const limit = service?.autoApprovalLimit != null ? Number(service.autoApprovalLimit) : Number(profile?.autopilot?.autoApprovalThreshold || 0);
+  if (!service || !profile.autopilot.consentedAt || !profile.autopilot.consentedName || !Number.isFinite(limit) || limit <= 0 || Number(quote.customerTotal) > limit) return null;
+  return { profile, service, limit };
+}
 
 function actorId(req) { return req.user?.userId || req.user?.id; }
 function validId(value) { return mongoose.Types.ObjectId.isValid(String(value || '')); }
@@ -474,14 +487,28 @@ router.post('/:quoteId/send', async (req, res, next) => {
       await quote.save({ session });
       await EmailOutbox.create([outgoingOutbox(quote, token)], { session });
       order.currentOutgoingQuoteId = quote._id; order.amount = quote.customerTotal; order.pricingStatus = 'quoted'; order.profit = quote.customerTotal - Number(order.vendorCost || 0) - Number(order.processingFee || 0);
-      const sync = await synchronizeWorkflowOrder(order, 'quote_sent', { session });
+      const autopilotApproval = await approvedAutopilotService(order, quote, session);
+      let workflowTarget = 'quote_sent';
+      if (autopilotApproval) {
+        const decisionAt = new Date();
+        await CustomerQuoteDecision.create([{ outgoingQuoteId: quote._id, orderId: order._id, customerId: order.customerId, decision: 'approved', typedName: autopilotApproval.profile.autopilot.consentedName, termsAccepted: true, decisionAt, quoteReference: quote.quoteReference, revisionNumber: quote.revisionNumber, consentText: AUTOPILOT_APPROVAL_CONSENT, termsHash: sha256(quote.termsAndConditions), quoteSnapshotHash: quoteSnapshotHash(quote), source: 'residential_portal' }], { session });
+        quote.customerDecisionStatus = 'approved';
+        quote.history.push({ action: 'autopilot_approved', actorId: autopilotApproval.profile.autopilot.consentedBy, message: `Approved within the authorized ${autopilotApproval.limit.toFixed(2)} service limit` });
+        await quote.save({ session });
+        order.approvedOutgoingQuoteId = quote._id;
+        order.customerApprovedAt = decisionAt;
+        workflowTarget = 'customer_approved';
+        await PortalActivity.create([{ userId: autopilotApproval.profile.autopilot.consentedBy, customerId: order.customerId, propertyId: order.propertyId, orderId: order._id, type: 'autopilot_estimate_approved', title: 'Autopilot approved an estimate', summary: `${quote.quoteReference} · $${Number(quote.customerTotal).toFixed(2)} within your authorized limit.` }], { session });
+        await Notification.create([{ userId: autopilotApproval.profile.autopilot.consentedBy, title: 'Autopilot estimate approved', message: `${quote.quoteReference} was automatically approved for $${Number(quote.customerTotal).toFixed(2)}.`, type: 'order', priority: 'medium', actionUrl: '#estimates', dedupeKey: `autopilot-estimate-approved:${quote._id}`, metadata: { orderId: order._id, propertyId: order.propertyId, quoteId: quote._id } }], { session });
+      }
+      const sync = await synchronizeWorkflowOrder(order, workflowTarget, { session });
       if (complianceErrors.length && complianceOverride && !existingOrderOverride) await SecurityAuditEvent.create([{
         action: 'outgoing_quote_compliance_override', userId: actorId(req), userEmail: req.user.email,
         entityType: 'OutgoingQuote', entityId: String(quote._id),
         metadata: { orderId: String(order._id), vendorId: String(vendor._id), requirements: complianceErrors },
         ipAddress: req.ip, userAgent: req.get('user-agent')
       }], { session });
-      sent = { ...quote.toObject(), sync };
+      sent = { ...quote.toObject(), sync, autoApproved: Boolean(autopilotApproval) };
     });
     invalidateCaches(); res.json(sent);
   } catch (error) { next(error); } finally { await session.endSession(); }

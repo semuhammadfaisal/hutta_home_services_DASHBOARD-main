@@ -70,23 +70,33 @@
             <span class="profile-attention-icon" aria-hidden="true">!</span><span><strong>Attention needed: complete your agent profile</strong><small id="profileAttentionMessage">Add your contact, brokerage, and license details to finish setting up your account.</small></span><span class="profile-attention-action">Complete profile →</span>
           </button>
           <section class="portal-view is-active" data-view="overview" aria-labelledby="overviewHeading">
-            <div class="page-intro"><div><p class="eyebrow">White-glove transaction support</p><h2 id="overviewHeading">Good <span id="dayPeriod">morning</span>, <span id="welcomeName">Agent</span>.</h2><p>Keep every property moving toward a clean close.</p></div><div class="overview-actions"><span id="overviewUpdated" class="overview-updated" aria-live="polite"></span><button class="secondary-button compact" id="overviewRefresh" type="button">Refresh</button><button class="primary-button" type="button" data-route-button="requests">New service request</button></div></div>
+            <div class="page-intro"><div><p class="eyebrow">White-glove transaction support</p><h2 id="overviewHeading">Good <span id="dayPeriod">morning</span>, <span id="welcomeName">Agent</span>.</h2><p>Keep every property moving toward a clean close.</p></div><div class="overview-actions"><label class="overview-range">Window<select id="overviewRange"><option value="1">Today</option><option value="7" selected>Next 7 days</option><option value="30">Next 30 days</option></select></label><span id="overviewUpdated" class="overview-updated" aria-live="polite"></span><button class="secondary-button compact" id="overviewCustomizeButton" type="button" aria-expanded="false" aria-controls="overviewWidgetControls">Customize</button><button class="secondary-button compact" id="overviewRefresh" type="button">Refresh</button><button class="primary-button" type="button" data-route-button="requests">New service request</button></div></div>
             <div id="overviewStale" class="overview-stale" role="status" hidden>Live CRM updates could not be loaded. Showing the last successful snapshot.</div>
+            <section id="overviewWidgetControls" class="overview-widget-controls" aria-label="Overview widget visibility" hidden><strong>Visible sections</strong><label><input type="checkbox" data-overview-widget-toggle="actions" checked> Action center</label><label><input type="checkbox" data-overview-widget-toggle="schedule" checked> Schedule</label><label><input type="checkbox" data-overview-widget-toggle="closings" checked> Closings</label><label><input type="checkbox" data-overview-widget-toggle="work" checked> Open work</label><label><input type="checkbox" data-overview-widget-toggle="referrals" checked> Referrals</label><label><input type="checkbox" data-overview-widget-toggle="activity" checked> Activity</label></section>
+            <section id="overviewStarter" class="overview-starter" hidden>
+              <div><p class="eyebrow">Start here</p><h3>Build your first transaction workspace</h3><p>Invite a homeowner to connect their property. Once accepted, you can coordinate services, documents, appointments, and closing readiness.</p></div>
+              <div class="overview-starter-actions"><button class="primary-button" type="button" data-overview-kind="invite">Invite a homeowner</button><button class="secondary-button" type="button" data-overview-kind="route" data-overview-route="documents">Upload an inspection</button></div>
+            </section>
+            <section class="overview-command-bar" aria-labelledby="quickActionsHeading"><div><p class="eyebrow">Common tasks</p><h3 id="quickActionsHeading">Quick actions</h3></div><div id="overviewQuickActions" class="quick-action-list"></div></section>
+            <section id="overviewSetup" class="panel overview-setup" aria-labelledby="setupHeading" hidden><div class="panel-heading"><div><p class="eyebrow">Getting started</p><h3 id="setupHeading">Finish setting up your workspace</h3><p id="overviewSetupSummary"></p></div></div><div id="overviewSetupSteps" class="setup-step-list"></div></section>
             <div class="metric-grid" id="overviewMetrics" aria-label="Portfolio summary"></div>
             <div class="overview-grid">
-              <section class="panel wide-panel"><div class="panel-heading"><div><p class="eyebrow">Action needed</p><h3>Priority queue</h3></div><button class="text-button" type="button" data-route-button="requests">View requests</button></div><div id="priorityList" class="stack-list"></div></section>
-              <section class="panel"><div class="panel-heading"><div><p class="eyebrow">Schedule</p><h3>Next appointments</h3></div></div><div id="appointmentList" class="stack-list"></div></section>
-              <section class="panel wide-panel"><div class="panel-heading"><div><p class="eyebrow">Closing timeline</p><h3>Active transactions</h3></div><button class="text-button" type="button" data-route-button="transactions">View all</button></div><div id="closingSoonList" class="stack-list"></div></section>
-              <section class="panel"><div class="panel-heading"><div><p class="eyebrow">In progress</p><h3>Open work</h3></div><button class="text-button" type="button" data-route-button="requests">View all</button></div><div id="openItemsList" class="stack-list"></div></section>
-              <section class="panel"><div class="panel-heading"><div><p class="eyebrow">Latest</p><h3>Recent activity</h3></div></div><div id="activityList" class="timeline"></div></section>
+              <section class="panel wide-panel" data-overview-widget-section="actions"><div class="panel-heading"><div><p class="eyebrow">Action needed</p><h3>Today’s action center</h3></div><button class="text-button" type="button" data-route-button="notifications">View updates</button></div><div id="priorityList" class="stack-list"></div></section>
+              <section class="panel" data-overview-widget-section="schedule"><div class="panel-heading"><div><p class="eyebrow">Schedule</p><h3>Appointments & deadlines</h3></div></div><div id="appointmentList" class="stack-list"></div></section>
+              <section class="panel wide-panel" data-overview-widget-section="closings"><div class="panel-heading"><div><p class="eyebrow">Closing timeline</p><h3>Active transactions</h3></div><button class="text-button" type="button" data-route-button="transactions">View all</button></div><div id="closingSoonList" class="stack-list"></div></section>
+              <section class="panel" data-overview-widget-section="work"><div class="panel-heading"><div><p class="eyebrow">In progress</p><h3>Open work</h3></div><button class="text-button" type="button" data-route-button="requests">View all</button></div><div id="openItemsList" class="stack-list"></div></section>
+              <section class="panel" data-overview-widget-section="referrals"><div class="panel-heading"><div><p class="eyebrow">Growth</p><h3>Referral snapshot</h3></div><button class="text-button" type="button" data-route-button="referrals">View referrals</button></div><div id="overviewReferralSnapshot"></div></section>
+              <section class="panel" data-overview-widget-section="activity"><div class="panel-heading"><div><p class="eyebrow">Latest</p><h3>Recent activity</h3></div></div><div id="activityList" class="timeline"></div></section>
             </div>
           </section>
 
           <section class="portal-view" data-view="portfolio" aria-labelledby="portfolioHeading" hidden>
-            <div class="page-intro"><div><p class="eyebrow">Authorized relationships</p><h2 id="portfolioHeading">Client portfolio</h2><p>Only clients and properties connected to active transactions appear here.</p></div><button class="primary-button" id="openInviteButton" type="button">Invite a homeowner</button></div>
-            <section class="panel invitation-panel"><div class="panel-heading"><div><p class="eyebrow">Agent-to-client access</p><h3>Invitations</h3></div><label class="filter-control">Status<select id="invitationFilter"><option value="all">All invitations</option><option value="pending">Pending</option><option value="accepted">Accepted</option><option value="expired">Expired</option><option value="revoked">Revoked</option></select></label></div><div id="invitationList" class="invitation-list"></div><div id="invitationEmpty" class="empty-state" hidden><strong>No invitations in this view</strong><p>Create an invitation or change the status filter.</p></div></section>
+            <div class="page-intro"><div><p class="eyebrow">Authorized relationships</p><h2 id="portfolioHeading">Client portfolio</h2><p>Track authorized clients, property readiness, access windows, and closing activity without exposing private homeowner or payment data.</p></div><div class="overview-actions"><button class="secondary-button" id="portfolioExport" type="button">Export summary</button><button class="primary-button" id="openInviteButton" type="button">Invite a homeowner</button></div></div>
+            <div id="portfolioMetrics" class="metric-grid portfolio-metrics" aria-label="Portfolio totals"></div>
+            <section class="portfolio-toolbar" aria-label="Portfolio controls"><label class="filter-control">View<select id="portfolioFilter"><option value="all">All active</option><option value="closing">Closing in 7 days</option><option value="risk">At risk</option><option value="expiring">Access expiring</option><option value="ready">Ready</option></select></label><label class="filter-control">Sort<select id="portfolioSort"><option value="close">Closing soonest</option><option value="client">Client name</option><option value="readiness">Readiness</option><option value="updated">Recently updated</option></select></label><p id="portfolioResultCount" aria-live="polite"></p></section>
+            <section class="panel invitation-panel"><div class="panel-heading"><div><p class="eyebrow">Agent-to-client access</p><h3>Invitations</h3><p>Pending invitations can be resent or revoked. Accepted permissions remain homeowner-controlled.</p></div><label class="filter-control">Status<select id="invitationFilter"><option value="all">All invitations</option><option value="pending">Pending</option><option value="accepted">Accepted</option><option value="expired">Expired</option><option value="revoked">Revoked</option></select></label></div><div id="invitationList" class="invitation-list"></div><div id="invitationEmpty" class="empty-state" hidden><strong>No invitations in this view</strong><p>Create an invitation or change the status filter.</p></div><button id="loadMoreInvitations" class="secondary-button" type="button" hidden>Load more invitations</button></section>
             <div id="portfolioList" class="portfolio-grid"></div>
-            <div id="portfolioEmpty" class="empty-state" hidden><strong>No matching portfolio records</strong><p>Try a different search.</p></div>
+            <div id="portfolioEmpty" class="empty-state portfolio-empty" hidden><strong>No matching portfolio records</strong><p>Change the filter or invite a homeowner to connect the first property.</p><button class="primary-button" type="button" data-overview-kind="invite">Invite a homeowner</button></div>
           </section>
 
           <section class="portal-view" data-view="transactions" aria-labelledby="transactionsHeading" hidden>
@@ -125,6 +135,12 @@
 
           <section class="portal-view" data-view="documents" aria-labelledby="documentsHeading" hidden>
             <div class="page-intro"><div><p class="eyebrow">Transaction files</p><h2 id="documentsHeading">Documents</h2><p>Inspection reports and authorized completion records, grouped by transaction.</p></div></div>
+            <form id="documentUploadForm" class="panel document-upload-form">
+              <div class="panel-heading"><div><p class="eyebrow">Protected upload</p><h3>Add an inspection or transaction document</h3></div></div>
+              <div class="form-grid two-column"><label>Transaction<select id="documentTransaction" required><option value="">Select a transaction</option></select></label><label>PDF or image<input id="documentFile" name="document" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required></label></div>
+              <p class="form-note">Maximum 10 MB. The original is retained. Automated extraction remains a draft until reviewed.</p>
+              <p id="documentUploadError" class="form-error" role="alert" hidden></p><button id="documentUploadSubmit" class="secondary-button" type="submit">Upload document</button>
+            </form>
             <div id="packageList" class="package-grid"></div><div id="documentList" class="document-groups"></div>
             <div id="documentEmpty" class="empty-state" hidden><strong>No documents available</strong><p>Inspection and completion documents will appear here when added.</p></div>
           </section>
@@ -135,8 +151,9 @@
           </section>
 
           <section class="portal-view" data-view="notifications" aria-labelledby="notificationsHeading" hidden>
-            <div class="page-intro"><div><p class="eyebrow">Important updates</p><h2 id="notificationsHeading">Notifications</h2><p>Focused alerts for work and transaction activity.</p></div></div>
+            <div class="page-intro"><div><p class="eyebrow">Important updates</p><h2 id="notificationsHeading">Notifications</h2><p>Focused alerts for work and transaction activity.</p></div><div class="overview-actions"><label class="filter-control">View<select id="notificationFilter"><option value="all">All</option><option value="unread">Unread</option></select></label><button class="secondary-button compact" id="markAllNotificationsRead" type="button">Mark all read</button></div></div>
             <div id="notificationList" class="notification-list"></div><div id="notificationEmpty" class="empty-state" hidden><strong>You’re all caught up</strong><p>New transaction alerts will appear here.</p></div>
+            <button id="loadMoreNotifications" class="secondary-button" type="button" hidden>Load more</button>
           </section>
 
           <section class="portal-view" data-view="account" aria-labelledby="accountHeading" hidden>
@@ -159,12 +176,18 @@
                 <p id="profileFormError" class="form-error" role="alert" hidden></p>
                 <div class="dialog-actions"><button class="primary-button" id="profileSaveButton" type="submit">Save profile</button></div>
               </form>
+              <form id="notificationPreferencesForm" class="panel notification-preferences"><div class="panel-heading"><div><p class="eyebrow">Delivery preferences</p><h3>Notification settings</h3></div></div><label class="check"><input id="preferenceEmail" type="checkbox" checked> Email updates</label><fieldset><legend>Categories</legend><div class="permission-grid"><label><input data-notification-category="deadlines" type="checkbox" checked> Deadlines</label><label><input data-notification-category="documents" type="checkbox" checked> Documents</label><label><input data-notification-category="messages" type="checkbox" checked> Messages</label><label><input data-notification-category="scheduling" type="checkbox" checked> Scheduling</label><label><input data-notification-category="packages" type="checkbox" checked> Packages</label><label><input data-notification-category="access" type="checkbox" checked> Access changes</label></div></fieldset><button class="secondary-button" type="submit">Save preferences</button></form>
             </div>
           </section>
         </div>
       </main>
     </div>
   </div>
+
+  <dialog id="extractionDialog" class="detail-dialog" aria-labelledby="extractionDialogTitle">
+    <div class="dialog-header"><div><p class="eyebrow">Human review required</p><h2 id="extractionDialogTitle">Review inspection findings</h2></div><button class="icon-button" id="closeExtractionDialog" type="button" aria-label="Close extraction review">×</button></div>
+    <form id="extractionReviewForm" class="dialog-body"><p>Confirm or edit every draft item. Nothing is submitted as service scope automatically.</p><div id="extractionItemList"></div><p id="extractionReviewError" class="form-error" role="alert" hidden></p><div class="dialog-actions"><button class="secondary-button" id="cancelExtractionReview" type="button">Review later</button><button class="primary-button" type="submit">Confirm reviewed findings</button></div></form>
+  </dialog>
 
   <dialog id="inviteDialog" class="detail-dialog invite-dialog" aria-labelledby="inviteDialogTitle">
     <div class="dialog-header"><div><p class="eyebrow">Agent-to-client invitation</p><h2 id="inviteDialogTitle">Invite a homeowner</h2></div><button class="icon-button" id="closeInviteDialog" type="button" aria-label="Close invitation form">×</button></div>

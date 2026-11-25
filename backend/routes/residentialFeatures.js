@@ -21,6 +21,7 @@ const { redactContact } = require('../utils/agentSerializers');
 const { invalidateDashboardStatsCache } = require('../utils/dashboardStatsCache');
 const { buildNote, syncLegacyNotes } = require('../utils/notes');
 const { parseResidentialAccount, serializeResidentialAccount, syncCustomerFromResidentialAccount } = require('../utils/residentialAccount');
+const { activeAutopilotOrder, addMonths, createAutopilotRequest } = require('../utils/residentialAutopilot');
 
 const router = express.Router();
 const AUTOPILOT_CONSENT = 'I authorize SMPLfix to automatically approve enabled maintenance services up to the selected per-service threshold. I can disable or change this authorization at any time.';
@@ -81,8 +82,21 @@ async function accountFor(req, session = null) {
   );
 }
 
-function safeAutopilot(profile) {
+function autopilotServiceStatus(service, order, planEnabled) {
+  if (!service.enabled || !planEnabled) return { key: 'paused', label: 'Paused', action: 'Enable this service when you are ready.' };
+  if (service.pausedUntil && new Date(service.pausedUntil) > new Date()) return { key: 'paused_until', label: 'Paused temporarily', action: `Resumes ${new Date(service.pausedUntil).toISOString()}` };
+  const workflow = String(order?.workflowStatus || '');
+  if (workflow === 'quote_sent') return { key: 'estimate_ready', label: 'Estimate ready', action: 'Review and approve your estimate.' };
+  if (['customer_approved', 'schedule_pending_vendor', 'schedule_changes_requested'].includes(workflow)) return { key: 'scheduling', label: 'Scheduling', action: 'SMPLfix is coordinating your visit.' };
+  if (workflow === 'scheduled') return { key: 'scheduled', label: 'Scheduled', action: 'Your service visit is confirmed.' };
+  if (order) return { key: 'request_open', label: 'Request in progress', action: 'SMPLfix is reviewing and coordinating this service.' };
+  if (service.nextDueAt && new Date(service.nextDueAt) <= new Date()) return { key: 'due', label: 'Due now', action: 'Create this service request now.' };
+  return { key: 'upcoming', label: 'Upcoming', action: 'No action needed.' };
+}
+
+function safeAutopilot(profile, openOrders = []) {
   const item = profile.toObject ? profile.toObject() : profile;
+  const propertyId = String(item.propertyId);
   return {
     enabled: item.autopilot?.enabled === true,
     requestNote: text(item.autopilot?.requestNote, 2000),
@@ -90,7 +104,18 @@ function safeAutopilot(profile) {
     autoApprovalThreshold: Number(item.autopilot?.autoApprovalThreshold || 0),
     consentVersion: item.autopilot?.consentVersion,
     consentedAt: item.autopilot?.consentedAt,
-    services: (item.autopilot?.services || []).map(service => ({ key: service.key, label: service.label, enabled: service.enabled === true, frequencyMonths: service.frequencyMonths, nextDueAt: service.nextDueAt })),
+    consentedName: item.autopilot?.consentedName,
+    services: (item.autopilot?.services || []).map(service => {
+      const order = openOrders.find(candidate => String(candidate.requestReference || '').startsWith(`AUTOPILOT:${propertyId}:${service.key}:`));
+      return {
+        key: service.key, label: service.label, enabled: service.enabled === true, frequencyMonths: service.frequencyMonths, nextDueAt: service.nextDueAt,
+        leadDays: service.leadDays || 30, preferredMonth: service.preferredMonth, preferredWeekdays: service.preferredWeekdays || [], preferredTimeWindow: service.preferredTimeWindow || 'anytime',
+        instructions: text(service.instructions, 1000), autoApprovalLimit: service.autoApprovalLimit, pausedUntil: service.pausedUntil,
+        lastRequestedAt: service.lastRequestedAt, lastCompletedAt: service.lastCompletedAt, lastCompletedCost: service.lastCompletedCost,
+        status: autopilotServiceStatus(service, order, item.autopilot?.enabled === true),
+        request: order ? { id: String(order._id), reference: order.requestReference, orderReference: order.orderId, workflowStatus: order.workflowStatus, status: order.status, createdAt: order.createdAt, scheduledAt: order.scheduledStart || order.scheduleDate } : null
+      };
+    }),
     auditHistory: (item.history || []).filter(event => event.action.includes('autopilot')).slice(-20).reverse().map(event => ({ action: event.action, summary: event.summary, occurredAt: event.occurredAt }))
   };
 }
@@ -100,6 +125,24 @@ function safePassport(profile, propertyId) {
   return {
     entries: (item.passportEntries || []).map(entry => ({ id: entry.entryId, category: entry.category, title: entry.title, value: entry.value, notes: entry.notes, createdAt: entry.createdAt })),
     documents: (item.passportDocuments || []).map(document => ({ id: document.documentId, category: document.category, title: document.title, name: document.name, type: document.type, size: document.size, uploadedAt: document.uploadedAt, downloadUrl: `/api/residential/features/properties/${propertyId}/passport/documents/${encodeURIComponent(document.documentId)}` }))
+  };
+}
+
+function safeHomeRecords(profile) {
+  const item = profile.toObject ? profile.toObject() : profile;
+  return {
+    systems: (item.homeSystems || []).map(system => ({ id: system.systemId, type: system.type, name: system.name, location: system.location, manufacturer: system.manufacturer, model: system.model, serialNumber: system.serialNumber, installedAt: system.installedAt, expectedLifeYears: system.expectedLifeYears, notes: system.notes, createdAt: system.createdAt })),
+    warranties: (item.warranties || []).map(warranty => ({ id: warranty.warrantyId, systemId: warranty.systemId, title: warranty.title, provider: warranty.provider, coverage: warranty.coverage, startsAt: warranty.startsAt, expiresAt: warranty.expiresAt, notes: warranty.notes, createdAt: warranty.createdAt })),
+    access: {
+      preferredEntrance: text(item.accessProfile?.preferredEntrance, 300), gateInstructions: text(item.accessProfile?.gateInstructions, 500),
+      lockboxInstructions: text(item.accessProfile?.lockboxInstructions, 500), parkingInstructions: text(item.accessProfile?.parkingInstructions, 500),
+      alarmInstructions: text(item.accessProfile?.alarmInstructions, 500), petInformation: text(item.accessProfile?.petInformation, 500),
+      occupancyStatus: item.accessProfile?.occupancyStatus || '', someoneUsuallyHome: item.accessProfile?.someoneUsuallyHome === true,
+      accessibilityNotes: text(item.accessProfile?.accessibilityNotes, 1000), emergencyContactName: text(item.accessProfile?.emergencyContactName, 160),
+      emergencyContactPhone: text(item.accessProfile?.emergencyContactPhone, 60), waterShutoffLocation: text(item.accessProfile?.waterShutoffLocation, 500),
+      electricalPanelLocation: text(item.accessProfile?.electricalPanelLocation, 500), gasShutoffLocation: text(item.accessProfile?.gasShutoffLocation, 500),
+      updatedAt: item.accessProfile?.updatedAt
+    }
   };
 }
 
@@ -125,7 +168,7 @@ function arizonaRecommendations(month = new Date().getUTCMonth() + 1) {
   return cards.filter(card => card.months.includes(month)).map(({ months, ...card }) => card);
 }
 
-router.get('/properties/:propertyId/autopilot', async (req, res, next) => { try { const found = await scopedProperty(req, res); if (!found) return; res.json({ autopilot: safeAutopilot(await profileFor(found)), consentText: AUTOPILOT_CONSENT }); } catch (error) { next(error); } });
+router.get('/properties/:propertyId/autopilot', async (req, res, next) => { try { const found = await scopedProperty(req, res); if (!found) return; const profile = await profileFor(found); const openOrders = await Order.find({ propertyId: found.property._id, requestReference: /^AUTOPILOT:/, status: { $nin: ['completed', 'cancelled'] } }).sort({ createdAt: -1 }).lean(); res.json({ autopilot: safeAutopilot(profile, openOrders), consentText: AUTOPILOT_CONSENT, refreshedAt: new Date() }); } catch (error) { next(error); } });
 router.put('/properties/:propertyId/autopilot', writes, async (req, res, next) => {
   try {
     const found = await scopedProperty(req, res, 'manageProperty'); if (!found) return;
@@ -135,19 +178,46 @@ router.put('/properties/:propertyId/autopilot', writes, async (req, res, next) =
     const threshold = Number(req.body?.autoApprovalThreshold || 0);
     if (!Number.isFinite(threshold) || threshold < 0 || threshold > 10000) return res.status(400).json({ message: 'Auto-approval threshold must be between $0 and $10,000' });
     const profile = await profileFor(found);
-    const consentChanged = autoApprovalEnabled && (!profile.autopilot.autoApprovalEnabled || Number(profile.autopilot.autoApprovalThreshold || 0) !== threshold);
-    if (consentChanged && (req.body?.consentAccepted !== true || text(req.body?.typedName, 160).length < 2)) return res.status(400).json({ message: 'Explicit consent and typed name are required for auto-approval' });
     const requested = new Map((req.body?.services || []).map(service => [text(service.key, 60), service]));
+    const invalidServiceLimit = [...requested.values()].find(service => service.autoApprovalLimit !== '' && service.autoApprovalLimit != null && (!Number.isFinite(Number(service.autoApprovalLimit)) || Number(service.autoApprovalLimit) < 0 || Number(service.autoApprovalLimit) > 10000));
+    if (invalidServiceLimit) return res.status(400).json({ message: 'Each service approval limit must be between $0 and $10,000' });
+    const serviceLimitChanged = profile.autopilot.services.some(service => { const update = requested.get(service.key); if (!update) return false; const next = update.autoApprovalLimit === '' || update.autoApprovalLimit == null ? null : Number(update.autoApprovalLimit); const current = service.autoApprovalLimit == null ? null : Number(service.autoApprovalLimit); return next !== current; });
+    const consentChanged = autoApprovalEnabled && (!profile.autopilot.autoApprovalEnabled || !profile.autopilot.consentedName || Number(profile.autopilot.autoApprovalThreshold || 0) !== threshold || serviceLimitChanged);
+    if (consentChanged && (req.body?.consentAccepted !== true || text(req.body?.typedName, 160).length < 2)) return res.status(400).json({ message: 'Explicit consent and typed name are required for auto-approval' });
     profile.autopilot.enabled = enabled;
     profile.autopilot.requestNote = text(req.body?.requestNote, 2000);
     profile.autopilot.autoApprovalEnabled = autoApprovalEnabled;
     profile.autopilot.autoApprovalThreshold = autoApprovalEnabled ? threshold : 0;
-    profile.autopilot.services.forEach(service => { const update = requested.get(service.key); if (update) { const wasEnabled = service.enabled === true; service.enabled = update.enabled === true; if (Number(update.frequencyMonths) >= 1 && Number(update.frequencyMonths) <= 60) service.frequencyMonths = Number(update.frequencyMonths); if (!service.enabled) service.nextDueAt = undefined; else if (!wasEnabled || !service.nextDueAt) { const nextDueAt = new Date(); nextDueAt.setUTCMonth(nextDueAt.getUTCMonth() + service.frequencyMonths); service.nextDueAt = nextDueAt; } } });
-    if (consentChanged) { profile.autopilot.consentedAt = new Date(); profile.autopilot.consentedBy = req.user.userId; }
-    profile.history.push({ action: consentChanged ? 'autopilot_consent_recorded' : 'autopilot_settings_updated', actorId: req.user.userId, summary: consentChanged ? `Auto-approval enabled up to $${threshold.toFixed(2)} by ${text(req.body.typedName, 160)}` : 'Autopilot service requests updated', consentText: consentChanged ? AUTOPILOT_CONSENT : undefined });
+    profile.autopilot.services.forEach(service => { const update = requested.get(service.key); if (update) { const wasEnabled = service.enabled === true; service.enabled = update.enabled === true; if (Number(update.frequencyMonths) >= 1 && Number(update.frequencyMonths) <= 60) service.frequencyMonths = Number(update.frequencyMonths); if (Number(update.leadDays) >= 1 && Number(update.leadDays) <= 90) service.leadDays = Number(update.leadDays); service.preferredMonth = Number(update.preferredMonth) >= 1 && Number(update.preferredMonth) <= 12 ? Number(update.preferredMonth) : undefined; service.preferredWeekdays = Array.isArray(update.preferredWeekdays) ? update.preferredWeekdays.filter(day => ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'].includes(day)).slice(0, 7) : []; service.preferredTimeWindow = ['', 'morning', 'afternoon', 'evening', 'anytime'].includes(update.preferredTimeWindow) ? update.preferredTimeWindow : 'anytime'; service.instructions = text(update.instructions, 1000); const serviceLimit = update.autoApprovalLimit === '' || update.autoApprovalLimit == null ? undefined : Number(update.autoApprovalLimit); service.autoApprovalLimit = Number.isFinite(serviceLimit) && serviceLimit >= 0 && serviceLimit <= 10000 ? serviceLimit : undefined; if (!service.enabled) service.nextDueAt = undefined; else if (!wasEnabled || !service.nextDueAt) { const nextDueAt = new Date(); nextDueAt.setUTCMonth(nextDueAt.getUTCMonth() + service.frequencyMonths); service.nextDueAt = nextDueAt; } } });
+    if (consentChanged) { profile.autopilot.consentedAt = new Date(); profile.autopilot.consentedBy = req.user.userId; profile.autopilot.consentedName = text(req.body?.typedName, 160); }
+    profile.history.push({ action: consentChanged ? 'autopilot_consent_recorded' : 'autopilot_settings_updated', actorId: req.user.userId, summary: consentChanged ? `Auto-approval limits authorized by ${text(req.body.typedName, 160)}` : 'Autopilot service requests updated', consentText: consentChanged ? AUTOPILOT_CONSENT : undefined });
     await profile.save();
-    await activity(req, found, 'autopilot_updated', 'Autopilot service requests updated', autoApprovalEnabled ? `Auto-approval threshold set to $${threshold.toFixed(2)}.` : 'Recurring service requests were updated.');
+    await activity(req, found, 'autopilot_updated', 'Autopilot service requests updated', autoApprovalEnabled ? 'Auto-approval limits and recurring service requests were updated.' : 'Recurring service requests were updated.');
     res.json({ autopilot: safeAutopilot(profile), consentText: AUTOPILOT_CONSENT });
+  } catch (error) { next(error); }
+});
+
+router.post('/properties/:propertyId/autopilot/services/:serviceKey/request-now', writes, async (req, res, next) => {
+  try {
+    const found = await scopedProperty(req, res, 'requestService'); if (!found) return;
+    const profile = await profileFor(found); const service = profile.autopilot.services.find(item => item.key === text(req.params.serviceKey, 60));
+    if (!profile.autopilot.enabled || !service?.enabled) return res.status(409).json({ message: 'Enable this Autopilot service before requesting it' });
+    const customer = await Customer.findById(found.membership.customerId).lean();
+    const result = await createAutopilotRequest({ profile, property: found.property, customer, actorUserId: req.user.userId, service, trigger: 'manual' });
+    res.status(result.duplicate ? 200 : 201).json({ order: { id: String(result.order._id), orderReference: result.order.orderId, requestReference: result.order.requestReference, workflowStatus: result.order.workflowStatus }, duplicate: result.duplicate });
+  } catch (error) { next(error); }
+});
+
+router.post('/properties/:propertyId/autopilot/services/:serviceKey/skip', writes, async (req, res, next) => {
+  try {
+    const found = await scopedProperty(req, res, 'manageProperty'); if (!found) return;
+    const profile = await profileFor(found); const service = profile.autopilot.services.find(item => item.key === text(req.params.serviceKey, 60));
+    if (!service?.enabled) return res.status(404).json({ message: 'Autopilot service not found' });
+    if (await activeAutopilotOrder(found.property._id, service.key)) return res.status(409).json({ message: 'This service already has an active request and cannot be skipped' });
+    service.nextDueAt = addMonths(service.nextDueAt || new Date(), service.frequencyMonths);
+    profile.history.push({ action: 'autopilot_cycle_skipped', actorId: req.user.userId, summary: `${service.label} skipped until ${service.nextDueAt.toISOString().slice(0, 10)}` });
+    await profile.save(); await activity(req, found, 'autopilot_cycle_skipped', 'Autopilot service skipped', `${service.label} moved to ${service.nextDueAt.toISOString().slice(0, 10)}.`);
+    res.json({ autopilot: safeAutopilot(profile) });
   } catch (error) { next(error); }
 });
 
@@ -177,6 +247,48 @@ router.post('/properties/:propertyId/passport/documents', writes, (req, res, nex
   } catch (error) { if (storedId && mongoose.connection.db) await new GridFSBucket(mongoose.connection.db, { bucketName: 'uploads' }).delete(storedId).catch(() => {}); next(error); }
 });
 router.get('/properties/:propertyId/passport/documents/:documentId', async (req, res, next) => { try { const found = await scopedProperty(req, res); if (!found) return; const profile = await ResidentialPropertyProfile.findOne({ propertyId: found.property._id }).lean(); const document = profile?.passportDocuments?.find(item => item.documentId === req.params.documentId); if (!document?.fileId || !ObjectId.isValid(String(document.fileId))) return res.status(404).json({ message: 'Document not found' }); if (!mongoose.connection.db) return res.status(503).json({ message: 'File storage is not ready' }); res.set({ 'Content-Type': document.type, 'Content-Disposition': `inline; filename="${text(document.name, 180).replace(/[\r\n"\\]/g, '_')}"`, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' }); new GridFSBucket(mongoose.connection.db, { bucketName: 'uploads' }).openDownloadStream(new ObjectId(String(document.fileId))).on('error', next).pipe(res); } catch (error) { next(error); } });
+
+router.get('/properties/:propertyId/home-records', async (req, res, next) => { try { const found = await scopedProperty(req, res); if (!found) return; res.json(safeHomeRecords(await profileFor(found))); } catch (error) { next(error); } });
+router.post('/properties/:propertyId/home-records/systems', writes, async (req, res, next) => {
+  try {
+    const found = await scopedProperty(req, res, 'manageProperty'); if (!found) return;
+    const type = text(req.body?.type, 60); const name = text(req.body?.name, 160);
+    if (!type || !name) return res.status(400).json({ message: 'System type and name are required' });
+    const installedAt = req.body?.installedAt ? new Date(req.body.installedAt) : undefined;
+    const expectedLifeYears = req.body?.expectedLifeYears === '' || req.body?.expectedLifeYears == null ? undefined : Number(req.body.expectedLifeYears);
+    if ((installedAt && Number.isNaN(installedAt.getTime())) || (expectedLifeYears !== undefined && (!Number.isFinite(expectedLifeYears) || expectedLifeYears < 1 || expectedLifeYears > 100))) return res.status(400).json({ message: 'Enter a valid installation date and expected life' });
+    const profile = await profileFor(found);
+    profile.homeSystems.push({ type, name, location: text(req.body?.location, 160), manufacturer: text(req.body?.manufacturer, 160), model: text(req.body?.model, 160), serialNumber: text(req.body?.serialNumber, 200), installedAt, expectedLifeYears, notes: text(req.body?.notes, 2000), createdBy: req.user.userId });
+    profile.history.push({ action: 'home_system_added', actorId: req.user.userId, summary: `${type}: ${name}` });
+    await profile.save(); await activity(req, found, 'home_system_added', 'Home system added', name);
+    res.status(201).json(safeHomeRecords(profile));
+  } catch (error) { next(error); }
+});
+router.delete('/properties/:propertyId/home-records/systems/:systemId', writes, async (req, res, next) => { try { const found = await scopedProperty(req, res, 'manageProperty'); if (!found) return; const profile = await profileFor(found); const before = profile.homeSystems.length; profile.homeSystems = profile.homeSystems.filter(item => item.systemId !== req.params.systemId); if (profile.homeSystems.length === before) return res.status(404).json({ message: 'Home system not found' }); profile.warranties = profile.warranties.filter(item => item.systemId !== req.params.systemId); profile.history.push({ action: 'home_system_removed', actorId: req.user.userId, summary: 'Home system removed' }); await profile.save(); res.json(safeHomeRecords(profile)); } catch (error) { next(error); } });
+router.post('/properties/:propertyId/home-records/warranties', writes, async (req, res, next) => {
+  try {
+    const found = await scopedProperty(req, res, 'manageProperty'); if (!found) return;
+    const title = text(req.body?.title, 160); if (!title) return res.status(400).json({ message: 'Warranty title is required' });
+    const startsAt = req.body?.startsAt ? new Date(req.body.startsAt) : undefined; const expiresAt = req.body?.expiresAt ? new Date(req.body.expiresAt) : undefined;
+    if ((startsAt && Number.isNaN(startsAt.getTime())) || (expiresAt && Number.isNaN(expiresAt.getTime())) || (startsAt && expiresAt && startsAt > expiresAt)) return res.status(400).json({ message: 'Enter a valid warranty period' });
+    const profile = await profileFor(found); const systemId = text(req.body?.systemId, 80);
+    if (systemId && !profile.homeSystems.some(item => item.systemId === systemId)) return res.status(400).json({ message: 'Select a valid home system' });
+    profile.warranties.push({ systemId, title, provider: text(req.body?.provider, 160), coverage: text(req.body?.coverage, 1000), startsAt, expiresAt, notes: text(req.body?.notes, 2000), createdBy: req.user.userId });
+    profile.history.push({ action: 'warranty_added', actorId: req.user.userId, summary: title }); await profile.save(); await activity(req, found, 'warranty_added', 'Property warranty added', title);
+    res.status(201).json(safeHomeRecords(profile));
+  } catch (error) { next(error); }
+});
+router.delete('/properties/:propertyId/home-records/warranties/:warrantyId', writes, async (req, res, next) => { try { const found = await scopedProperty(req, res, 'manageProperty'); if (!found) return; const profile = await profileFor(found); const before = profile.warranties.length; profile.warranties = profile.warranties.filter(item => item.warrantyId !== req.params.warrantyId); if (profile.warranties.length === before) return res.status(404).json({ message: 'Warranty not found' }); profile.history.push({ action: 'warranty_removed', actorId: req.user.userId, summary: 'Warranty removed' }); await profile.save(); res.json(safeHomeRecords(profile)); } catch (error) { next(error); } });
+router.put('/properties/:propertyId/home-records/access', writes, async (req, res, next) => {
+  try {
+    const found = await scopedProperty(req, res, 'manageProperty'); if (!found) return;
+    const occupancyStatus = text(req.body?.occupancyStatus, 30); if (!['', 'owner_occupied', 'tenant_occupied', 'vacant', 'seasonal'].includes(occupancyStatus)) return res.status(400).json({ message: 'Select a valid occupancy status' });
+    const profile = await profileFor(found);
+    profile.accessProfile = { preferredEntrance: text(req.body?.preferredEntrance, 300), gateInstructions: text(req.body?.gateInstructions, 500), lockboxInstructions: text(req.body?.lockboxInstructions, 500), parkingInstructions: text(req.body?.parkingInstructions, 500), alarmInstructions: text(req.body?.alarmInstructions, 500), petInformation: text(req.body?.petInformation, 500), occupancyStatus, someoneUsuallyHome: req.body?.someoneUsuallyHome === true, accessibilityNotes: text(req.body?.accessibilityNotes, 1000), emergencyContactName: text(req.body?.emergencyContactName, 160), emergencyContactPhone: text(req.body?.emergencyContactPhone, 60), waterShutoffLocation: text(req.body?.waterShutoffLocation, 500), electricalPanelLocation: text(req.body?.electricalPanelLocation, 500), gasShutoffLocation: text(req.body?.gasShutoffLocation, 500), updatedAt: new Date(), updatedBy: req.user.userId };
+    profile.history.push({ action: 'property_access_updated', actorId: req.user.userId, summary: 'Arrival and emergency information updated' }); await profile.save(); await activity(req, found, 'property_access_updated', 'Property access information updated', 'Arrival and emergency information was updated.');
+    res.json(safeHomeRecords(profile));
+  } catch (error) { next(error); }
+});
 
 router.get('/properties/:propertyId/utilities', async (req, res, next) => { try { const found = await scopedProperty(req, res); if (!found) return; const readings = await ResidentialUtilityReading.find({ propertyId: found.property._id, customerId: found.membership.customerId }).sort({ periodEnd: -1 }).limit(100).lean(); res.json({ data: readings.map(item => ({ id: String(item._id), utilityType: item.utilityType, periodStart: item.periodStart, periodEnd: item.periodEnd, usage: item.usage, unit: item.unit, cost: item.cost, notes: item.notes })) }); } catch (error) { next(error); } });
 router.post('/properties/:propertyId/utilities', writes, async (req, res, next) => { try { const found = await scopedProperty(req, res, 'manageProperty'); if (!found) return; const start = new Date(req.body?.periodStart); const end = new Date(req.body?.periodEnd); const usage = Number(req.body?.usage); const cost = req.body?.cost === '' || req.body?.cost == null ? undefined : Number(req.body.cost); const allowedUnits = { electricity: 'kWh', water: 'gallons', gas: 'therms' }; const utilityType = text(req.body?.utilityType, 20); if (!allowedUnits[utilityType] || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start >= end || !Number.isFinite(usage) || usage < 0 || usage > 100000000 || (cost !== undefined && (!Number.isFinite(cost) || cost < 0 || cost > 1000000))) return res.status(400).json({ message: 'Enter a valid utility type, period, usage, and bill amount' }); const reading = await ResidentialUtilityReading.create({ propertyId: found.property._id, customerId: found.membership.customerId, enteredBy: req.user.userId, utilityType, periodStart: start, periodEnd: end, usage, unit: allowedUnits[utilityType], cost, notes: text(req.body?.notes, 500) }); await activity(req, found, 'utility_reading_added', 'Utility reading added', `${utilityType}: ${usage} ${allowedUnits[utilityType]}`); res.status(201).json({ reading: { id: String(reading._id), utilityType, periodStart: start, periodEnd: end, usage, unit: allowedUnits[utilityType], cost: reading.cost, notes: reading.notes } }); } catch (error) { next(error); } });

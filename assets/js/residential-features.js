@@ -1,7 +1,7 @@
 (function residentialFeatureApp() {
   'use strict';
 
-  const featureState = { autopilot: null, maintenance: [], passport: null, passportEntryFilter: 'all', passportDocumentFilter: 'all', utilities: [], utilityFilter: 'all', notifications: [], account: null, referrals: null, messages: [], agentAccess: [] };
+  const featureState = { autopilot: null, maintenance: [], autopilotDirty: false, autopilotRefreshedAt: null, passport: null, passportEntryFilter: 'all', passportDocumentFilter: 'all', utilities: [], utilityFilter: 'all', notifications: [], account: null, referrals: null, messages: [], agentAccess: [] };
   const $ = id => document.getElementById(id);
   const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character]);
   const propertyId = () => window.ResidentialPortal?.state?.currentPropertyId;
@@ -23,10 +23,39 @@
     });
   }
 
+  const weekdayOptions = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
+  function dueCopy(value) {
+    if (!value) return 'Date not set';
+    const days = Math.ceil((new Date(value) - new Date()) / 86400000);
+    if (days < 0) return `${Math.abs(days)} day${Math.abs(days) === 1 ? '' : 's'} overdue`;
+    if (days === 0) return 'Due today';
+    return `Due in ${days} day${days === 1 ? '' : 's'}`;
+  }
+  function autopilotServiceActions(service) {
+    if (service.request) return `<button class="button" type="button" data-job-detail="${escapeHtml(service.request.id)}">View request</button>`;
+    if (!service.enabled) return '';
+    return `<button class="button button--dark" type="button" data-autopilot-request-now="${escapeHtml(service.key)}">Request now</button><button class="button" type="button" data-autopilot-skip="${escapeHtml(service.key)}">Skip cycle</button>`;
+  }
+  function renderAutopilotService(service) {
+    const selectedDay = service.preferredWeekdays?.[0] || '';
+    return `<article class="autopilot-service-row${service.enabled ? ' is-enabled' : ''}" data-autopilot-service="${escapeHtml(service.key)}">
+      <div class="autopilot-service-primary"><label><input type="checkbox" data-service-key="${escapeHtml(service.key)}"${service.enabled ? ' checked' : ''}><span class="autopilot-service-icon"><svg aria-hidden="true"><use href="#icon-wrench"/></svg></span><span><strong>${escapeHtml(service.label)}</strong><small>${escapeHtml(service.lastCompletedAt ? `Last completed ${date(service.lastCompletedAt)}` : 'No completed visit recorded')}</small></span></label><span class="autopilot-service-status is-${escapeHtml(service.status?.key || 'upcoming')}">${escapeHtml(service.status?.label || 'Upcoming')}</span></div>
+      <div class="autopilot-service-snapshot"><div><span>Next due</span><strong>${escapeHtml(date(service.nextDueAt))}</strong><small>${escapeHtml(dueCopy(service.nextDueAt))}</small></div><div><span>Current request</span><strong>${escapeHtml(service.request?.orderReference || 'None')}</strong><small>${escapeHtml(service.status?.action || 'No action needed')}</small></div><div><span>Last cost</span><strong>${service.lastCompletedCost != null ? escapeHtml(money(service.lastCompletedCost)) : '—'}</strong><small>${service.autoApprovalLimit != null ? `Service limit ${escapeHtml(money(service.autoApprovalLimit))}` : 'No service-specific limit'}</small></div></div>
+      <details class="autopilot-service-settings"><summary>Schedule and service preferences</summary><div class="autopilot-service-fields"><label><span>Frequency</span><select data-service-frequency>${[3, 6, 12, 18, 24].map(months => `<option value="${months}"${Number(service.frequencyMonths) === months ? ' selected' : ''}>Every ${months} months</option>`).join('')}</select></label><label><span>Preferred weekday</span><select data-service-weekday><option value="">Any weekday</option>${weekdayOptions.map(day => `<option value="${day}"${selectedDay === day ? ' selected' : ''}>${day[0].toUpperCase() + day.slice(1)}</option>`).join('')}</select></label><label><span>Preferred time</span><select data-service-time><option value="anytime">Any time</option>${['morning', 'afternoon', 'evening'].map(value => `<option value="${value}"${service.preferredTimeWindow === value ? ' selected' : ''}>${value[0].toUpperCase() + value.slice(1)}</option>`).join('')}</select></label><label><span>Create request before due</span><select data-service-lead>${[7, 14, 21, 30, 45, 60].map(days => `<option value="${days}"${Number(service.leadDays || 30) === days ? ' selected' : ''}>${days} days before</option>`).join('')}</select></label><label><span>Service auto-approval limit</span><span class="autopilot-inline-money"><span>$</span><input data-service-limit type="number" min="0" max="10000" step="1" value="${service.autoApprovalLimit ?? ''}" placeholder="Use plan limit"></span></label><label class="is-wide"><span>Instructions for this service</span><textarea data-service-instructions maxlength="1000" rows="2" placeholder="Equipment, access, preferred timing, or service notes">${escapeHtml(service.instructions || '')}</textarea></label></div></details>
+      <div class="autopilot-service-actions">${autopilotServiceActions(service)}</div>
+    </article>`;
+  }
+
+  function renderAutopilotAttention(services) {
+    const ranked = services.filter(service => service.enabled && (service.request || ['due', 'estimate_ready', 'scheduling', 'scheduled'].includes(service.status?.key)));
+    $('autopilotAttentionList').innerHTML = ranked.length ? ranked.map(service => `<article class="autopilot-attention-item is-${escapeHtml(service.status?.key || 'upcoming')}"><span class="autopilot-attention-icon"><svg aria-hidden="true"><use href="#icon-${service.status?.key === 'scheduled' ? 'calendar' : service.status?.key === 'estimate_ready' ? 'file' : 'wrench'}"/></svg></span><div><small>${escapeHtml(service.status?.label || 'Update')}</small><strong>${escapeHtml(service.label)}</strong><p>${escapeHtml(service.status?.action || '')}</p></div><div class="autopilot-attention-action">${service.request ? `<button class="button" type="button" data-job-detail="${escapeHtml(service.request.id)}">View details</button>` : `<button class="button button--dark" type="button" data-autopilot-request-now="${escapeHtml(service.key)}">Request now</button>`}</div></article>`).join('') : `<div class="autopilot-attention-clear"><span><svg aria-hidden="true"><use href="#icon-check"/></svg></span><div><strong>You’re all caught up</strong><p>No Autopilot service needs your attention right now.</p></div></div>`;
+  }
+
   async function loadAutopilot() {
     if (!propertyId()) return;
     const [plan, calendar, seasonal] = await Promise.all([window.APIService.getResidentialAutopilot(propertyId()), window.APIService.getResidentialMaintenance(propertyId()), window.APIService.getResidentialSeasonalRecommendations(propertyId())]);
     featureState.autopilot = plan.autopilot;
+    featureState.autopilotRefreshedAt = plan.refreshedAt || new Date().toISOString();
     featureState.maintenance = calendar.items || [];
     $('autopilotEnabled').checked = plan.autopilot.enabled;
     $('autoApprovalEnabled').checked = plan.autopilot.autoApprovalEnabled;
@@ -35,10 +64,12 @@
     $('autopilotRequestNote').value = plan.autopilot.requestNote || '';
     const portalState = window.ResidentialPortal?.state;
     $('autopilotPropertyOptions').innerHTML = (portalState?.properties || []).map(property => `<label><input type="checkbox" data-autopilot-property="${escapeHtml(property.id)}"${String(property.id) === String(propertyId()) ? ' checked' : ''}><span><strong>${escapeHtml(property.label || 'Property')}</strong><small>${escapeHtml(propertyAddress(property) || 'Address unavailable')}</small></span></label>`).join('');
-    $('autopilotServices').innerHTML = plan.autopilot.services.map(service => `<article class="autopilot-service-row${service.enabled ? ' is-enabled' : ''}"><label><input type="checkbox" data-service-key="${escapeHtml(service.key)}"${service.enabled ? ' checked' : ''}><span class="autopilot-service-icon"><svg aria-hidden="true"><use href="#icon-wrench"/></svg></span><span><strong>${escapeHtml(service.label)}</strong><small>${service.enabled ? 'Requested from SMPLfix' : 'Not currently requested'}</small></span></label><label><span>Frequency</span><select data-service-frequency aria-label="${escapeHtml(service.label)} frequency">${[3, 6, 12, 18, 24].map(months => `<option value="${months}"${Number(service.frequencyMonths) === months ? ' selected' : ''}>Every ${months} months</option>`).join('')}</select></label></article>`).join('');
+    $('autopilotServices').innerHTML = plan.autopilot.services.map(renderAutopilotService).join('');
+    renderAutopilotAttention(plan.autopilot.services);
     $('maintenanceCalendar').innerHTML = featureState.maintenance.length ? featureState.maintenance.map(item => `<article class="autopilot-calendar-item"><span><svg aria-hidden="true"><use href="#icon-calendar"/></svg></span><div><strong>${escapeHtml(item.title)}</strong><small>Every ${item.frequencyMonths} months</small></div><time>${escapeHtml(date(item.dueAt))}</time></article>`).join('') : `<div class="autopilot-side-empty"><span><svg aria-hidden="true"><use href="#icon-calendar"/></svg></span><strong>No services scheduled</strong><p>Enable a recurring service to begin building your calendar.</p></div>`;
     $('seasonalRecommendations').innerHTML = seasonal.recommendations.length ? seasonal.recommendations.map(item => `<article class="autopilot-recommendation"><span>${escapeHtml(seasonal.region)} seasonal care</span><strong>${escapeHtml(item.title)}</strong><p>${escapeHtml(item.summary)}</p><button type="button" data-seasonal-service="${escapeHtml(item.serviceKey)}"><svg aria-hidden="true"><use href="#icon-plus"/></svg> Request this service</button></article>`).join('') : `<div class="autopilot-side-empty"><span><svg aria-hidden="true"><use href="#icon-check"/></svg></span><strong>You are season-ready</strong><p>New Arizona recommendations will appear at the right time of year.</p></div>`;
     $('autopilotAuditHistory').innerHTML = plan.autopilot.auditHistory?.length ? plan.autopilot.auditHistory.slice(0, 4).map(item => `<article><span></span><div><strong>${escapeHtml(String(item.action || '').replaceAll('_', ' '))}</strong><p>${escapeHtml(item.summary || 'Autopilot service requests updated.')}</p><time>${escapeHtml(date(item.occurredAt))}</time></div></article>`).join('') : `<div class="autopilot-side-empty is-compact"><strong>No request changes yet</strong><p>Your saved Autopilot activity will appear here.</p></div>`;
+    featureState.autopilotDirty = false;
     updateAutopilotSummary();
   }
 
@@ -48,13 +79,15 @@
     const enabled = $('autopilotEnabled').checked && activeCount > 0;
     const approval = $('autoApprovalEnabled').checked;
     const selectedProperties = document.querySelectorAll('[data-autopilot-property]:checked').length;
-    const approvalNeedsConsent = approval && (selectedProperties > 1 || !featureState.autopilot?.autoApprovalEnabled || Number($('autoApprovalThreshold').value || 0) !== Number(featureState.autopilot?.autoApprovalThreshold || 0));
+    const serviceLimitChanged = [...document.querySelectorAll('[data-autopilot-service]')].some(row => { const saved = featureState.autopilot?.services?.find(service => service.key === row.dataset.autopilotService)?.autoApprovalLimit; const entered = row.querySelector('[data-service-limit]')?.value; return (entered === '' ? null : Number(entered)) !== (saved == null ? null : Number(saved)); });
+    const approvalNeedsConsent = approval && (selectedProperties > 1 || !featureState.autopilot?.autoApprovalEnabled || !featureState.autopilot?.consentedName || serviceLimitChanged || Number($('autoApprovalThreshold').value || 0) !== Number(featureState.autopilot?.autoApprovalThreshold || 0));
     const next = featureState.maintenance.map(item => item.dueAt).filter(Boolean).sort((a, b) => new Date(a) - new Date(b))[0];
     $('autopilotSummaryStatus').textContent = enabled ? 'Active' : 'Paused';
     $('autopilotSummaryServices').textContent = `${activeCount} of ${serviceInputs.length || 5}`;
     $('autopilotSummaryNext').textContent = next ? date(next) : 'Not scheduled';
     $('autopilotSummaryApproval').textContent = approval ? 'On' : 'Off';
-    $('autopilotSummaryApprovalMeta').textContent = approval ? `Up to ${money($('autoApprovalThreshold').value)} per service` : 'You approve each estimate';
+    const customLimits = [...document.querySelectorAll('[data-service-limit]')].filter(input => input.value !== '').length;
+    $('autopilotSummaryApprovalMeta').textContent = approval ? (customLimits ? `${customLimits} custom service limit${customLimits === 1 ? '' : 's'}` : `Up to ${money($('autoApprovalThreshold').value)} per service`) : 'You approve each estimate';
     $('autopilotStatusPill').classList.toggle('is-active', enabled);
     $('autopilotStatusPill').innerHTML = `<span aria-hidden="true"></span> ${enabled ? 'Requests active' : 'Requests paused'}`;
     document.querySelectorAll('.autopilot-service-row').forEach(row => row.classList.toggle('is-enabled', row.querySelector('[data-service-key]').checked));
@@ -68,11 +101,32 @@
     event.preventDefault(); const form = event.currentTarget; if (!form.reportValidity()) return; $('autopilotError').hidden = true;
     const selectedPropertyIds = [...form.querySelectorAll('[data-autopilot-property]:checked')].map(input => input.dataset.autopilotProperty);
     if (!selectedPropertyIds.length) { $('autopilotError').textContent = 'Select at least one property for these services.'; $('autopilotError').hidden = false; return; }
-    const payload = { enabled: $('autopilotEnabled').checked, requestNote: $('autopilotRequestNote').value, autoApprovalEnabled: $('autoApprovalEnabled').checked, autoApprovalThreshold: $('autoApprovalThreshold').value, typedName: $('autopilotTypedName').value, consentAccepted: $('autopilotConsent').checked, services: [...form.querySelectorAll('[data-service-key]')].map(input => ({ key: input.dataset.serviceKey, enabled: input.checked, frequencyMonths: Number(input.closest('.autopilot-service-row').querySelector('[data-service-frequency]').value) })) };
+    const payload = { enabled: $('autopilotEnabled').checked, requestNote: $('autopilotRequestNote').value, autoApprovalEnabled: $('autoApprovalEnabled').checked, autoApprovalThreshold: $('autoApprovalThreshold').value, typedName: $('autopilotTypedName').value, consentAccepted: $('autopilotConsent').checked, services: [...form.querySelectorAll('[data-service-key]')].map(input => { const row = input.closest('.autopilot-service-row'); const weekday = row.querySelector('[data-service-weekday]').value; return { key: input.dataset.serviceKey, enabled: input.checked, frequencyMonths: Number(row.querySelector('[data-service-frequency]').value), leadDays: Number(row.querySelector('[data-service-lead]').value), preferredWeekdays: weekday ? [weekday] : [], preferredTimeWindow: row.querySelector('[data-service-time]').value, autoApprovalLimit: row.querySelector('[data-service-limit]').value, instructions: row.querySelector('[data-service-instructions]').value }; }) };
     busy(form, true);
     try {
-      await Promise.all(selectedPropertyIds.map(id => window.APIService.updateResidentialAutopilot(id, payload))); toast(`Service requests saved for ${selectedPropertyIds.length} ${selectedPropertyIds.length === 1 ? 'property' : 'properties'} and sent to SMPLfix.`); $('autopilotTypedName').value = ''; $('autopilotConsent').checked = false; await loadAutopilot();
+      await Promise.all(selectedPropertyIds.map(id => window.APIService.updateResidentialAutopilot(id, payload))); featureState.autopilotDirty = false; toast(`Service requests saved for ${selectedPropertyIds.length} ${selectedPropertyIds.length === 1 ? 'property' : 'properties'} and sent to SMPLfix.`); $('autopilotTypedName').value = ''; $('autopilotConsent').checked = false; await loadAutopilot();
     } catch (error) { $('autopilotError').textContent = error.message || 'Autopilot settings could not be saved.'; $('autopilotError').hidden = false; } finally { busy(form, false); }
+  }
+
+  async function runAutopilotServiceAction(button, action) {
+    const serviceKey = action === 'request' ? button.dataset.autopilotRequestNow : button.dataset.autopilotSkip;
+    if (!serviceKey || !propertyId()) return;
+    button.disabled = true;
+    const original = button.textContent;
+    button.textContent = action === 'request' ? 'Creating request…' : 'Skipping…';
+    try {
+      if (action === 'request') await window.APIService.requestResidentialAutopilotService(propertyId(), serviceKey);
+      else await window.APIService.skipResidentialAutopilotService(propertyId(), serviceKey);
+      toast(action === 'request' ? 'Service request created and sent to SMPLfix.' : 'This maintenance cycle was skipped.');
+      featureState.autopilotDirty = false;
+      await loadAutopilot();
+      window.ResidentialPortal?.loadPortal?.();
+    } catch (error) { toast(error.message || 'The Autopilot action could not be completed.'); button.disabled = false; button.textContent = original; }
+  }
+
+  function refreshAutopilotLiveState() {
+    if (window.ResidentialPortal?.state?.route !== 'autopilot' || document.hidden || featureState.autopilotDirty) return;
+    loadAutopilot().catch(() => {});
   }
 
   const passportCategoryLabels = { appliance: 'Appliance', paint: 'Paint', filter: 'Filter', warranty: 'Warranty', permit: 'Permit', inspection: 'Inspection', floor_plan: 'Floor plan', deed: 'Deed', tax_record: 'Tax record', survey: 'Survey', disclosure: 'Disclosure', hoa: 'HOA', proof_of_ownership: 'Proof of ownership', other: 'Other' };
@@ -317,7 +371,8 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     $('autopilotForm').addEventListener('submit', saveAutopilot);
-    $('autopilotForm').addEventListener('change', updateAutopilotSummary);
+    $('autopilotForm').addEventListener('change', () => { featureState.autopilotDirty = true; updateAutopilotSummary(); });
+    $('autopilotForm').addEventListener('input', () => { featureState.autopilotDirty = true; updateAutopilotSummary(); });
     $('autoApprovalThreshold').addEventListener('input', updateAutopilotSummary);
     $('passportEntryForm').addEventListener('submit', addPassportEntry);
     $('passportDocumentForm').addEventListener('submit', uploadPassport);
@@ -337,12 +392,15 @@
     document.addEventListener('click', async event => {
       const utilityFilter = event.target.closest('[data-utility-filter]'); if (utilityFilter) { featureState.utilityFilter = utilityFilter.dataset.utilityFilter; renderUtilities(); }
       const seasonal = event.target.closest('[data-seasonal-service]'); if (seasonal) { const input = document.querySelector(`[data-service-key="${CSS.escape(seasonal.dataset.seasonalService)}"]`); if (input) { input.checked = true; $('autopilotEnabled').checked = true; updateAutopilotSummary(); input.focus(); toast('Service added. Save your settings to confirm.'); } }
+      const requestNow = event.target.closest('[data-autopilot-request-now]'); if (requestNow) await runAutopilotServiceAction(requestNow, 'request');
+      const skip = event.target.closest('[data-autopilot-skip]'); if (skip && window.confirm('Skip this maintenance cycle and move it to the next interval?')) await runAutopilotServiceAction(skip, 'skip');
       const read = event.target.closest('[data-read-notification]'); if (read) { await window.APIService.readResidentialNotification(read.dataset.readNotification); await loadNotifications(); }
       const revoke = event.target.closest('[data-revoke-agent]'); if (revoke) { const reason = window.prompt('Why are you revoking this agent’s property access?'); if (!reason) return; revoke.disabled = true; try { await window.APIService.revokeResidentialAgentAccess(revoke.dataset.revokeAgent, reason); toast('Agent access revoked immediately.'); await loadAccount(); } catch (error) { toast(error.message || 'Agent access could not be revoked.'); revoke.disabled = false; } }
     });
     window.addEventListener('residential:route', event => loadRoute(event.detail.route));
     window.addEventListener('residential:loaded', () => { loadNotifications(); loadRoute(window.ResidentialPortal.state.route); });
     window.addEventListener('residential:property-changed', event => loadRoute(event.detail.route));
+    window.setInterval(refreshAutopilotLiveState, 30000);
   });
 
   window.ResidentialFeatures = { loadRoute, __test: { escapeHtml, preferenceLabels } };

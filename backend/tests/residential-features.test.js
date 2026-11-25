@@ -22,9 +22,33 @@ test('residential feature schemas validate scoped care, passport, utility, relay
   await profile.validate();
   assert.equal(profile.autopilot.services.length, 5);
   assert.equal(profile.autopilot.autoApprovalThreshold, 0);
+  profile.homeSystems.push({ type: 'HVAC', name: 'Main AC', createdBy: userId });
+  profile.warranties.push({ systemId: profile.homeSystems[0].systemId, title: 'Parts warranty', expiresAt: new Date('2030-01-01'), createdBy: userId });
+  profile.accessProfile.preferredEntrance = 'Side gate';
+  await profile.validate();
   await new ResidentialUtilityReading({ propertyId, customerId, enteredBy: userId, utilityType: 'water', periodStart: new Date('2026-08-01'), periodEnd: new Date('2026-08-31'), usage: 8000, unit: 'gallons' }).validate();
   await new ResidentialMessage({ propertyId, customerId, orderId, senderUserId: userId, senderType: 'client', body: 'Please use the side gate.' }).validate();
   await new ResidentialAccountProfile({ userId, customerId, referralCode: 'SMPL-DEMO1234' }).validate();
+});
+
+test('property workspace records are membership-scoped, editable, and customer-safe', () => {
+  const route = read('backend/routes/residentialFeatures.js');
+  const api = read('assets/js/api-service.js');
+  const html = read('pages/residential-portal.html');
+  const client = read('assets/js/residential-portal.js');
+  for (const path of [
+    "router.get('/properties/:propertyId/home-records'", "router.post('/properties/:propertyId/home-records/systems'",
+    "router.delete('/properties/:propertyId/home-records/systems/:systemId'", "router.post('/properties/:propertyId/home-records/warranties'",
+    "router.delete('/properties/:propertyId/home-records/warranties/:warrantyId'", "router.put('/properties/:propertyId/home-records/access'"
+  ]) assert.match(route, new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  assert.match(route, /scopedProperty\(req, res, 'manageProperty'\)/);
+  assert.match(route, /function safeHomeRecords/);
+  for (const method of ['getResidentialHomeRecords', 'addResidentialHomeSystem', 'removeResidentialHomeSystem', 'addResidentialWarranty', 'removeResidentialWarranty', 'updateResidentialAccess']) assert.match(api, new RegExp(`async ${method}\\(`));
+  for (const id of ['propertyHealthOverview', 'homeSystemForm', 'homeSystemsList', 'warrantyForm', 'propertyWarrantiesList', 'propertyAccessForm', 'propertyActivityList']) assert.match(html, new RegExp(`id="${id}"`));
+  assert.match(html, /data-property-tab="overview"/);
+  assert.match(html, /data-property-tab="access"/);
+  assert.match(client, /function selectPropertyTab/);
+  assert.match(client, /function renderHomeRecords/);
 });
 
 test('customer order messages create CRM notes and queue Ryan email alerts', async () => {
@@ -100,7 +124,7 @@ test('utility tracker provides guided entry, summaries, filters, trends, and saf
   assert.match(script, /Billing period end must be after the start date/);
   assert.ok(script.indexOf('const payload = Object.fromEntries(new FormData(form))', script.indexOf('async function addUtility')) < script.indexOf('busy(form, true)', script.indexOf('async function addUtility')), 'utility payload must be captured before controls are disabled');
   assert.match(route, /cost !== undefined && \(!Number\.isFinite\(cost\) \|\| cost < 0 \|\| cost > 1000000\)/);
-  assert.match(html, /residential-features\.js\?v=20261010-autopilot-confirm-work/);
+  assert.match(html, /residential-features\.js\?v=20261123-autopilot-live/);
 });
 
 test('Property Passport provides secure guided forms, filtering, file feedback, and safe submission', () => {
@@ -118,8 +142,8 @@ test('Property Passport provides secure guided forms, filtering, file feedback, 
   assert.match(script, /passportDocumentFilter/);
   assert.ok(script.indexOf('const payload = Object.fromEntries(new FormData(form))', script.indexOf('async function addPassportEntry')) < script.indexOf('busy(form, true)', script.indexOf('async function addPassportEntry')), 'detail payload must be captured before controls are disabled');
   assert.ok(script.indexOf('const payload = new FormData(form)', script.indexOf('async function uploadPassport')) < script.indexOf('busy(form, true)', script.indexOf('async function uploadPassport')), 'document payload must be captured before the file input is disabled');
-  assert.match(html, /residential-features\.js\?v=20261010-autopilot-confirm-work/);
-  assert.match(html, /residential-portal\.css\?v=20261011-invoice-dialog-display-fix/);
+  assert.match(html, /residential-features\.js\?v=20261123-autopilot-live/);
+  assert.match(html, /residential-portal\.css\?v=20261123-autopilot-live/);
 });
 
 test('auto-approval requires explicit consent and creates auditable history', () => {
@@ -189,7 +213,7 @@ test('all property and order feature resources pass through active membership sc
   const declarations = [...source.matchAll(/router\.(?:get|post|put|patch)\('([^']+)'/g)].map(match => match[1]);
   const propertyRoutes = declarations.filter(route => route.startsWith('/properties/'));
   const orderRoutes = declarations.filter(route => route.startsWith('/orders/'));
-  assert.equal(propertyRoutes.length, 10);
+  assert.equal(propertyRoutes.length, 16);
   assert.equal(orderRoutes.length, 2);
   assert.match(source, /PropertyMembership\.findOne\(\{ \.\.\.activeMembership\(req\.user\.userId\), propertyId: req\.params\.propertyId \}\)/);
   assert.match(source, /Property\.findOne\(\{ _id: membership\.propertyId, ownerCustomerId: membership\.customerId, status: 'active' \}\)/);

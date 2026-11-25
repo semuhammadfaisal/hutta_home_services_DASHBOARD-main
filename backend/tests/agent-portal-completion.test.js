@@ -72,7 +72,7 @@ test('expired transactions are closed once, membership access is revoked, and ar
   assert.doesNotMatch(historyBlock, /downloadUrl|pdfUrl|customerId|propertyId/);
 });
 
-test('referral dashboard exposes attribution counts without rewards, commissions, or payouts', () => {
+test('referral dashboard exposes attribution and approved reward units without customer financials or payouts', () => {
   const referral = serializeReferral({ _id: new mongoose.Types.ObjectId(), transactionId: new mongoose.Types.ObjectId(), customerId: new mongoose.Types.ObjectId(), propertyId: new mongoose.Types.ObjectId(), attributedAt: new Date(), customerSpend: 99999 }, { convertedJobCount: 2, completedJobCount: 1, rewardStatus: 'earned', rewardUnits: 1, transaction: { label: 'Closed deal', closeDate: new Date(), status: 'closed' }, property: { label: 'Desert Home' } });
   assert.equal(referral.convertedJobCount, 2);
   assert.equal(referral.completedJobCount, 1);
@@ -81,8 +81,10 @@ test('referral dashboard exposes attribution counts without rewards, commissions
   assert.doesNotMatch(JSON.stringify(referral), /customerSpend|customerId|propertyId|amount|revenue|reward|commission|payout/i);
   const route = read('backend/routes/agent.js'); const script = read('assets/js/agent-portal.js');
   const referralsRoute = route.slice(route.indexOf("router.get('/referrals'"), route.indexOf("router.use((error"));
-  assert.doesNotMatch(referralsRoute, /rewardUnits|rewardStatus|unitsPerCompletedJob|rewardLabel/);
-  assert.doesNotMatch(script, /rewardUnits|unitsPerCompletedJob|Configured reward/);
+  assert.doesNotMatch(referralsRoute, /customerSpend|revenue|commission|payout|vendorCost|profit|margin/);
+  assert.match(referralsRoute, /approvedRewardUnits/);
+  assert.doesNotMatch(script, /customerSpend|revenue|commission|payout|vendorCost|profit|margin/);
+  assert.match(script, /Approved rewards/);
 });
 
 test('order message relay is logged, redacted, scoped, and notifies both sides', () => {

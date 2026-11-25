@@ -32,6 +32,16 @@ function effectivePermissions(invited, approved) {
   };
 }
 
+async function publishAcceptanceSideEffects({ invitation, transaction, customer, property, homeownerUserId, now }) {
+  const jobs = [
+    AgentReferralAttribution.updateOne({ transactionId: transaction._id }, { $setOnInsert: { agentUserId: invitation.agentUserId, customerId: customer._id, propertyId: property._id, source: 'agent_invitation', status: 'attributed', attributedAt: now } }, { upsert: true }),
+    PortalActivity.create([{ userId: homeownerUserId, customerId: customer._id, propertyId: property._id, type: 'agent_relationship_approved', title: 'Agent access approved', summary: `${invitation.transactionLabel} is connected until ${invitation.accessEndsAt.toISOString()}.` }, { userId: invitation.agentUserId, customerId: customer._id, propertyId: property._id, type: 'client_invitation_accepted', title: 'Homeowner accepted invitation', summary: `${invitation.transactionLabel} was added to your portfolio.` }]),
+    Notification.insertMany([{ userId: homeownerUserId, title: 'Agent access approved', message: `${invitation.transactionLabel} is connected. You retain estimate approval and payment authority.`, type: 'success', metadata: { transactionId: transaction._id, propertyId: property._id } }, { userId: invitation.agentUserId, title: 'Homeowner accepted your invitation', message: `${invitation.transactionLabel} is now active in your portfolio.`, type: 'success', metadata: { transactionId: transaction._id, propertyId: property._id } }])
+  ];
+  const settled = await Promise.allSettled(jobs); const failed = settled.filter(item => item.status === 'rejected');
+  if (failed.length) console.error('Agent invitation acceptance side effect failed:', failed.map(item => `${item.reason?.name || 'Error'}:${item.reason?.message || 'unknown'}`).join(' | '));
+}
+
 router.get('/access', async (req, res, next) => {
   try {
     const ownerMemberships = await PropertyMembership.find({
@@ -91,7 +101,12 @@ router.post('/accept', async (req, res, next) => {
     await session.withTransaction(async () => {
       const now = new Date(); const email = String(req.user.email || '').toLowerCase(); const tokenHash = hashInvitationToken(token);
       const invitation = await AgentClientInvitation.findOneAndUpdate({ tokenHash, homeownerEmail: email, status: 'pending', expiresAt: { $gt: now } }, { $set: { status: 'processing' } }, { new: true, session });
-      if (!invitation) throw Object.assign(new Error('This invitation is expired, revoked, already accepted, or belongs to another account'), { status: 410 });
+      if (!invitation) {
+        const accepted = await AgentClientInvitation.findOne({ tokenHash, homeownerEmail: email, status: 'accepted', acceptedByUserId: req.user.userId }).session(session);
+        const acceptedTransaction = accepted?.transactionId ? await RealEstateTransaction.findOne({ _id: accepted.transactionId, status: 'active' }).session(session) : null;
+        if (accepted && acceptedTransaction) { result = { invitation: accepted, transaction: acceptedTransaction, alreadyAccepted: true }; return; }
+        throw Object.assign(new Error('This invitation is expired, revoked, already accepted, or belongs to another account'), { status: 410 });
+      }
       if (invitation.existingPropertyId && req.body?.propertyCorrections) throw Object.assign(new Error('An existing property cannot be changed during invitation acceptance'), { status: 400 });
       let proposedProperty = invitation.proposedProperty?.toObject?.() || invitation.proposedProperty || {};
       if (!invitation.existingPropertyId && req.body?.propertyCorrections) {
@@ -146,12 +161,20 @@ router.post('/accept', async (req, res, next) => {
       await PropertyMembership.findOneAndUpdate({ userId: invitation.agentUserId, propertyId: property._id }, { $set: { customerId: customer._id, relationship: 'agent', permissions: membershipPermissions(permissions), status: 'active', startsAt: now, endsAt: invitation.accessEndsAt, revokedAt: null, sourceTransactionId: transaction._id, accessApprovedBy: req.user.userId }, $setOnInsert: { createdBy: invitation.agentUserId } }, { upsert: true, new: true, session, setDefaultsOnInsert: true });
 
       invitation.status = 'accepted'; invitation.acceptedAt = now; invitation.acceptedByUserId = req.user.userId; invitation.acceptedCustomerId = customer._id; invitation.acceptedPropertyId = property._id; invitation.transactionId = transaction._id; invitation.consent = { version: CONSENT_VERSION, text: CONSENT_TEXT, typedName: clean(req.body.typedName, 160), propertyConfirmed: true, permissions, acceptedAt: now, ipAddress: clean(req.ip, 80) }; invitation.history.push({ action: 'accepted', actorId: req.user.userId }); await invitation.save({ session });
-      await AgentReferralAttribution.updateOne({ transactionId: transaction._id }, { $setOnInsert: { agentUserId: invitation.agentUserId, customerId: customer._id, propertyId: property._id, source: 'agent_invitation', status: 'attributed', attributedAt: now } }, { upsert: true, session });
-      await PortalActivity.create([{ userId: req.user.userId, customerId: customer._id, propertyId: property._id, type: 'agent_relationship_approved', title: 'Agent access approved', summary: `${invitation.transactionLabel} is connected until ${invitation.accessEndsAt.toISOString()}.` }, { userId: invitation.agentUserId, customerId: customer._id, propertyId: property._id, type: 'client_invitation_accepted', title: 'Homeowner accepted invitation', summary: `${invitation.transactionLabel} was added to your portfolio.` }], { session });
-      await Notification.insertMany([{ userId: req.user.userId, title: 'Agent access approved', message: `${invitation.transactionLabel} is connected. You retain estimate approval and payment authority.`, type: 'success', metadata: { transactionId: transaction._id, propertyId: property._id } }, { userId: invitation.agentUserId, title: 'Homeowner accepted your invitation', message: `${invitation.transactionLabel} is now active in your portfolio.`, type: 'success', metadata: { transactionId: transaction._id, propertyId: property._id } }], { session });
-      result = { invitation, transaction };
+      result = { invitation, transaction, customer, property, acceptedAt: now, alreadyAccepted: false };
     });
-    res.status(201).json({ invitation: serializeClientInvitation(result.invitation, { includeEmail: false }), transaction: serializeTransaction(result.transaction), capabilities: { homeownerOwnsAccount: true, agentCanApproveEstimates: false, agentCanManageBilling: false } });
+    if (!result.alreadyAccepted) {
+      try { await publishAcceptanceSideEffects({ invitation: result.invitation, transaction: result.transaction, customer: result.customer, property: result.property, homeownerUserId: req.user.userId, now: result.acceptedAt }); }
+      catch (sideEffectError) { console.error('Agent invitation acceptance side effects could not start:', sideEffectError?.name || 'Error', sideEffectError?.message || ''); }
+    }
+    let invitationPayload; let transactionPayload;
+    try { invitationPayload = serializeClientInvitation(result.invitation, { includeEmail: false }); transactionPayload = serializeTransaction(result.transaction); }
+    catch (serializationError) {
+      console.error('Agent invitation success response serialization failed:', serializationError?.name || 'Error', serializationError?.message || '');
+      invitationPayload = { id: String(result.invitation._id), status: 'accepted', transactionId: String(result.transaction._id) };
+      transactionPayload = { id: String(result.transaction._id), status: result.transaction.status || 'active' };
+    }
+    res.status(result.alreadyAccepted ? 200 : 201).json({ invitation: invitationPayload, transaction: transactionPayload, alreadyAccepted: result.alreadyAccepted, capabilities: { homeownerOwnsAccount: true, agentCanApproveEstimates: false, agentCanManageBilling: false } });
   } catch (error) { next(error); } finally { await session.endSession(); }
 });
 
@@ -176,7 +199,15 @@ router.post('/transactions/:transactionId/revoke', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-router.use((error, _req, res, _next) => { console.error('Agent client invitation error:', error?.name || 'Error', error?.message || ''); res.status(error.status || (['ValidationError', 'CastError'].includes(error.name) ? 400 : 500)).json({ message: error.status ? error.message : 'Invitation request failed' }); });
+router.use((error, _req, res, _next) => {
+  console.error('Agent client invitation error:', error?.name || 'Error', error?.code || '', error?.message || '');
+  if (error?.status) return res.status(error.status).json({ message: error.message });
+  if (error?.code === 11000) return res.status(409).json({ message: 'This property or access relationship already exists. Refresh the invitation before trying again.' });
+  if (['ValidationError', 'CastError'].includes(error?.name)) return res.status(400).json({ message: 'The invitation data could not be validated. Review the property information and try again.' });
+  if (/transaction numbers are only allowed|replica set|transaction support/i.test(String(error?.message || ''))) return res.status(503).json({ message: 'Secure invitation processing is temporarily unavailable. Please try again shortly.' });
+  return res.status(500).json({ message: 'Invitation request failed. No access was granted; please try again.' });
+});
 module.exports = router;
 module.exports.CONSENT_TEXT = CONSENT_TEXT;
 module.exports.CONSENT_VERSION = CONSENT_VERSION;
+module.exports.publishAcceptanceSideEffects = publishAcceptanceSideEffects;

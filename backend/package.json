@@ -32,6 +32,8 @@
     "migrate:residential-properties:apply": "node migrate-residential-properties.js --apply",
     "migrate:agent-client-invitations": "node migrate-agent-client-invitations.js",
     "migrate:agent-client-invitations:apply": "node migrate-agent-client-invitations.js --apply",
+    "migrate:agent-portal": "node migrate-agent-portal.js",
+    "migrate:agent-portal:apply": "node migrate-agent-portal.js --apply",
     "migrate:invoice-contractors": "node migrate-invoice-contractors.js",
     "migrate:invoice-contractors:apply": "node migrate-invoice-contractors.js --apply",
     "audit:agent-extension-limits": "node audit-agent-extension-limits.js",
@@ -54,7 +56,7 @@
     "seed:commercial:apply": "node seed-commercial-demo.js --apply"
   },
   "dependencies": {
-    "archiver": "^8.0.0",
+    "archiver": "8.0.0",
     "bcryptjs": "^2.4.3",
     "cloudinary": "^2.10.0",
     "compression": "^1.7.4",
@@ -64,13 +66,17 @@
     "express-rate-limit": "^7.5.0",
     "mongoose": "^8.0.3",
     "multer": "^2.1.0",
-    "nodemailer": "^6.9.7",
+    "nodemailer": "10.6.1",
     "pdfkit": "^0.19.1",
     "resend": "^4.8.0",
-    "sharp": "^0.34.3",
+    "sharp": "0.35.5",
     "stripe": "^18.5.0"
   },
   "devDependencies": {
     "nodemon": "^3.0.2"
+  },
+  "overrides": {
+    "qs": "6.16.1",
+    "minimatch": "11.0.1"
   }
 }

@@ -1,0 +1,13 @@
+.agent-availability-admin { margin-top: 32px; padding: 24px; background: #fff; border: 1px solid #e2e6e9; border-radius: 16px; }
+.agent-availability-heading { display: flex; justify-content: space-between; gap: 20px; align-items: start; }
+.agent-availability-form { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 20px 0; align-items: end; }
+.agent-availability-form label { display: grid; gap: 6px; font-weight: 600; }
+.agent-availability-form input,.agent-availability-form select { width: 100%; min-height: 42px; padding: 8px 10px; border: 1px solid #ccd3d8; border-radius: 8px; }
+.agent-availability-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.agent-availability-row { display: grid; gap: 5px; padding: 14px 0; border-bottom: 1px solid #e5e8ea; }
+.agent-availability-row footer { display: flex; gap: 8px; flex-wrap: wrap; }
+.agent-availability-row small { color: #5e6870; }
+.agent-calendar-connections { margin-top: 24px; border-top: 1px solid #e5e8ea; padding-top: 18px; }
+.agent-calendar-connections summary { cursor: pointer; font-weight: 700; }
+@media (max-width: 1100px) { .agent-availability-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .agent-availability-form,.agent-availability-columns { grid-template-columns: 1fr; } .agent-availability-heading { flex-direction: column; } }

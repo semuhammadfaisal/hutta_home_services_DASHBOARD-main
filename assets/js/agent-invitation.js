@@ -58,7 +58,9 @@
     event.preventDefault(); element.consentError.hidden = true; setBusy(element.acceptButton, true, 'Connecting…');
     try {
       const invitation = preview?.invitation || {}; const propertyCorrections = invitation.existingPropertyId ? undefined : { label: element.correctedPropertyLabel.value, addressLine1: element.correctedAddressLine1.value, addressLine2: element.correctedAddressLine2.value, city: element.correctedCity.value, state: element.correctedState.value, postalCode: element.correctedPostalCode.value, propertyType: element.correctedPropertyType.value };
-      await window.APIService.acceptAgentClientInvitation(token, { typedName: element.typedName.value, propertyConfirmed: element.propertyConfirmed.checked, consentAccepted: element.consentAccepted.checked, propertyCorrections, permissions: { viewStatus: true, requestService: element.permissionRequest.checked, viewDocuments: element.permissionDocuments.checked, uploadInspection: element.permissionUpload.checked, message: element.permissionMessage.checked } });
+      const payload = { typedName: element.typedName.value, propertyConfirmed: element.propertyConfirmed.checked, consentAccepted: element.consentAccepted.checked, propertyCorrections, permissions: { viewStatus: true, requestService: element.permissionRequest.checked, viewDocuments: element.permissionDocuments.checked, uploadInspection: element.permissionUpload.checked, message: element.permissionMessage.checked } };
+      try { await window.APIService.acceptAgentClientInvitation(token, payload); }
+      catch (error) { if (error?.status !== 500) throw error; await window.APIService.acceptAgentClientInvitation(token, payload); }
       history.replaceState(null, '', location.pathname); show('successState');
     } catch (error) { element.consentError.textContent = error?.message || 'Could not approve this invitation.'; element.consentError.hidden = false; }
     finally { setBusy(element.acceptButton, false); }

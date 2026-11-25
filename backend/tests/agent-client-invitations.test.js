@@ -124,6 +124,29 @@ test('homeowner acceptance UI preserves control and removes the token after acce
   assert.match(api, /agent-invitation\.html/);
 });
 
+test('homeowner invitation review uses scoped form labels and responsive permission cards', () => {
+  const html = read('pages/agent-invitation.html'); const css = read('assets/css/agent-invitation.css');
+  for (const className of ['review-heading', 'property-fieldset', 'permission-fieldset', 'permission-list', 'approval-panel', 'secure-chip']) assert.match(html, new RegExp(`class="[^"]*${className}`));
+  assert.match(css, /\.property-fieldset label\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*!important/s);
+  assert.match(css, /\.permission-list label\s*\{[^}]*grid-template-columns:\s*22px\s+minmax\(0,\s*1fr\)\s*!important/s);
+  assert.match(css, /@media \(max-width:\s*760px\)/);
+  assert.match(html, /Payment and estimate approval always remain with you/);
+});
+
+test('invitation acceptance is retry-safe and ancillary notifications cannot roll back access', () => {
+  const route = read('backend/routes/agentClientInvitations.js'); const client = read('assets/js/agent-invitation.js');
+  assert.match(route, /status: 'accepted', acceptedByUserId: req\.user\.userId/);
+  assert.match(route, /alreadyAccepted: true/);
+  assert.match(route, /res\.status\(result\.alreadyAccepted \? 200 : 201\)/);
+  assert.match(route, /async function publishAcceptanceSideEffects/);
+  assert.match(route, /Promise\.allSettled\(jobs\)/);
+  assert.match(route, /success response serialization failed/);
+  assert.match(route, /invitationPayload = \{ id: String\(result\.invitation\._id\), status: 'accepted'/);
+  assert.match(route, /error\?\.code === 11000/);
+  assert.match(client, /error\?\.status !== 500/);
+  assert.ok((client.match(/acceptAgentClientInvitation\(token, payload\)/g) || []).length >= 2);
+});
+
 test('secure links keep invitation tokens in URL fragments rather than server-visible queries', () => {
   const agentRoute = read('backend/routes/agent.js'); const email = read('backend/utils/emailService.js');
   assert.match(agentRoute, /agent-invitation\.html', `invitation=/);

@@ -26,6 +26,7 @@ const { validateProperty, exactText } = require('../utils/residentialProperties'
 const { invalidateDashboardStatsCache } = require('../utils/dashboardStatsCache');
 const { createCustomerInvoicePdf } = require('../utils/invoicePdf');
 const { createOutgoingQuotePdf } = require('../utils/quotePdf');
+const { createEstimateApprovalPdf } = require('../utils/estimateApprovalPdf');
 const { createPaymentReceiptPdf } = require('../utils/receiptPdf');
 const memCache = require('../utils/memoryCache');
 const {
@@ -600,14 +601,35 @@ async function decideResidentialQuote(req, authorized, payload) {
   return result;
 }
 
+function estimateRevisionSummary(quote, previous) {
+  const changes = [];
+  if (previous) {
+    if (Number(previous.customerTotal || 0) !== Number(quote.customerTotal || 0)) changes.push(`Total changed from $${Number(previous.customerTotal || 0).toFixed(2)} to $${Number(quote.customerTotal || 0).toFixed(2)}`);
+    if (String(previous.scopeOfWork || '') !== String(quote.scopeOfWork || '')) changes.push('Scope of work updated');
+    if (String(previous.exclusionsConditions || '') !== String(quote.exclusionsConditions || '')) changes.push('Exclusions or conditions updated');
+    if (String(previous.earliestAvailableDate || '') !== String(quote.earliestAvailableDate || '')) changes.push('Availability updated');
+    if (JSON.stringify(previous.estimatedDuration || {}) !== JSON.stringify(quote.estimatedDuration || {})) changes.push('Estimated duration updated');
+  }
+  return { id: String(quote._id), quoteReference: quote.quoteReference, revisionNumber: quote.revisionNumber, status: quote.status, decisionStatus: quote.customerDecisionStatus, clientTotal: quote.customerTotal, sentAt: quote.sentAt, validUntil: quote.validUntil, changes };
+}
+
 router.use(authenticateToken, checkRole(['residential']));
 
 router.get('/estimates/:quoteId', async (req, res, next) => {
   try {
     const authorized = await authorizedQuote(req, res);
     if (!authorized) return;
-    const vendor = await Vendor.findById(authorized.quote.vendorId).select(VENDOR_PUBLIC_FIELDS).lean();
-    res.json({ estimate: serializeEstimate(authorized.quote, vendor) });
+    const [vendor, versions, decision] = await Promise.all([
+      Vendor.findById(authorized.quote.vendorId).select(VENDOR_PUBLIC_FIELDS).lean(),
+      OutgoingQuote.find({ orderId: authorized.quote.orderId }).sort({ revisionNumber: 1 }).lean(),
+      CustomerQuoteDecision.findOne({ outgoingQuoteId: authorized.quote._id }).lean()
+    ]);
+    res.json({
+      estimate: serializeEstimate(authorized.quote, vendor),
+      revisions: versions.map((version, index) => estimateRevisionSummary(version, versions[index - 1])),
+      supportingDocuments: (authorized.order.documents || []).filter(document => document.status !== 'archived').map(document => safeAttachment(document, `/api/residential/orders/${authorized.order._id}/documents/${encodeURIComponent(document.documentId)}`)),
+      decision: decision ? { decision: decision.decision, typedName: decision.typedName, decisionAt: decision.decisionAt, changeRequestMessage: decision.changeRequestMessage, revisionNumber: decision.revisionNumber, approvalPdfUrl: decision.decision === 'approved' ? `/api/residential/estimates/${authorized.quote._id}/approval.pdf` : undefined } : null
+    });
   } catch (error) { next(error); }
 });
 
@@ -631,6 +653,17 @@ router.get('/estimates/:quoteId/pdf', async (req, res, next) => {
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff'
     });
+    res.send(pdf);
+  } catch (error) { next(error); }
+});
+
+router.get('/estimates/:quoteId/approval.pdf', async (req, res, next) => {
+  try {
+    const authorized = await authorizedQuote(req, res); if (!authorized) return;
+    const decision = await CustomerQuoteDecision.findOne({ outgoingQuoteId: authorized.quote._id, decision: 'approved' }).lean();
+    if (!decision) return res.status(404).json({ message: 'Approval confirmation is not available' });
+    const pdf = await createEstimateApprovalPdf(authorized.quote, decision);
+    res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${safeDownloadName(authorized.quote.quoteReference)}-approval.pdf"`, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' });
     res.send(pdf);
   } catch (error) { next(error); }
 });

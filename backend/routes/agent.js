@@ -7,6 +7,10 @@ const { GridFSBucket, ObjectId } = require('mongodb');
 const AgentInvitation = require('../models/AgentInvitation');
 const AgentClientInvitation = require('../models/AgentClientInvitation');
 const AgentReferralAttribution = require('../models/AgentReferralAttribution');
+const AgentReferralLedger = require('../models/AgentReferralLedger');
+const AgentAvailabilityRequest = require('../models/AgentAvailabilityRequest');
+const AgentNotificationPreference = require('../models/AgentNotificationPreference');
+const InspectionParseDraft = require('../models/InspectionParseDraft');
 const Counter = require('../models/Counter');
 const Customer = require('../models/Customer');
 const CustomerInvoice = require('../models/CustomerInvoice');
@@ -43,10 +47,20 @@ const { publicContractorSnapshot, vendorContractorSnapshot } = require('../utils
 const { notifyHomeownersOfAgentUpload } = require('../utils/agentNotifications');
 const { publishPortalNotification } = require('../utils/agentNotifications');
 const { homeownerOnboarding, publicOnboarding } = require('../utils/agentOnboarding');
+const { parseInspectionDocument } = require('../utils/inspectionParser');
+const { increment, observe } = require('../utils/agentPortalMetrics');
+const { agentPilotAllows } = require('../utils/featureFlags');
 
 const router = express.Router();
+router.use((req, res, next) => {
+  const requestId = req.get('x-request-id') || crypto.randomUUID(); const started = Date.now();
+  res.set('X-Request-ID', requestId);
+  res.on('finish', () => { observe('agent_api_request', Date.now() - started, { method: req.method, route: req.route?.path || req.path, status: res.statusCode }); if (res.statusCode >= 500) increment('agent_api_errors', { route: req.path, status: res.statusCode }); });
+  next();
+});
 router.use(async (req, res, next) => {
   try {
+    if (!agentPilotAllows(req.user)) return res.status(403).json({ message: 'This account is not included in the current agent portal pilot' });
     const profile = await ensureAgentProfile(req.user.userId);
     if (!profile || profile.status !== 'active') return res.status(403).json({ message: 'An active, non-suspended agent profile is required' });
     next();
@@ -76,6 +90,8 @@ function uploadRequestDocuments(req, res, next) {
   requestUpload(req, res, error => error ? res.status(error.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({ message: error.message }) : next());
 }
 const validEmail = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || ''));
+const cursorQuery = value => validId(value) ? { _id: { $lt: value } } : {};
+const pageSize = value => Math.min(100, Math.max(10, Number(value) || 50));
 
 function invitationUrl(token) {
   return buildPublicUrl('/pages/agent-invitation.html', `invitation=${encodeURIComponent(token)}`);
@@ -320,8 +336,9 @@ router.get('/client-invitations', async (req, res, next) => {
   try {
     const now = new Date();
     await AgentClientInvitation.updateMany({ agentUserId: req.user.userId, status: 'pending', expiresAt: { $lte: now } }, { $set: { status: 'expired' }, $push: { history: { action: 'expired', occurredAt: now } } });
-    const invitations = await AgentClientInvitation.find({ agentUserId: req.user.userId }).sort({ createdAt: -1 }).limit(250).lean();
-    res.json({ data: invitations.map(item => serializeClientInvitation(item)) });
+    const limit = pageSize(req.query.limit); const invitations = await AgentClientInvitation.find({ agentUserId: req.user.userId, ...cursorQuery(req.query.cursor) }).sort({ _id: -1 }).limit(limit + 1).lean();
+    const hasMore = invitations.length > limit; const page = invitations.slice(0, limit); const data = page.map(item => serializeClientInvitation(item));
+    res.json({ data, nextCursor: hasMore ? String(page[page.length - 1]._id) : null });
   } catch (error) { next(error); }
 });
 
@@ -397,9 +414,26 @@ router.post('/client-invitations/:invitationId/revoke', writes, async (req, res,
 router.get('/portfolio', async (req, res, next) => {
   try {
     const valid = await visibleTransactions(req.user.userId);
-    const [customers, properties] = await Promise.all([Customer.find({ _id: { $in: valid.map(item => item.customerId) } }).select('_id name status').lean(), Property.find({ _id: { $in: valid.map(item => item.propertyId) } }).lean()]);
+    if (!valid.length) return res.json({ data: [], summary: { clients: 0, properties: 0, closingWithinSevenDays: 0, atRisk: 0, ready: 0, accessExpiringWithinSevenDays: 0 } });
+    const pairs = valid.map(item => ({ propertyId: item.propertyId, customerId: item.customerId }));
+    const [customers, properties, rawOrders] = await Promise.all([
+      Customer.find({ _id: { $in: valid.map(item => item.customerId) } }).select('_id name status').lean(),
+      Property.find({ _id: { $in: valid.map(item => item.propertyId) } }).lean(),
+      Order.find({ $or: pairs }).populate('vendor', 'name legalBusinessName companyName category rocNumber rocLicenseNumber').sort({ createdAt: -1 }).limit(500).lean()
+    ]);
+    const orders = await enrichOrders(rawOrders, valid); const now = new Date();
     const customerMap = new Map(customers.map(item => [String(item._id), item])); const propertyMap = new Map(properties.map(item => [String(item._id), item]));
-    res.json({ data: valid.map(item => serializeTransaction(item, { customer: customerMap.get(String(item.customerId)), property: propertyMap.get(String(item.propertyId)) })) });
+    const transactionMap = new Map(valid.map(item => [`${item.customerId}:${item.propertyId}`, item]));
+    const rawOrderMap = new Map(rawOrders.map(item => [String(item._id), item])); const ordersByTransaction = new Map(valid.map(item => [String(item._id), []]));
+    orders.forEach(order => { const raw = rawOrderMap.get(String(order.id)); const transaction = raw ? transactionMap.get(`${raw.customerId}:${raw.propertyId}`) : null; if (transaction) ordersByTransaction.get(String(transaction._id)).push(order); });
+    const data = valid.map(item => {
+      const transaction = serializeTransaction(item, { customer: customerMap.get(String(item.customerId)), property: propertyMap.get(String(item.propertyId)) });
+      const transactionOrders = ordersByTransaction.get(String(item._id)) || []; const activeOrders = transactionOrders.filter(order => !completedOrder(order) && !cancelledOrder(order));
+      const riskOrders = activeOrders.filter(order => ['critical', 'high'].includes(order.deadlineRisk?.level)); const readiness = readinessFor(transactionOrders);
+      const nextAppointment = activeOrders.filter(order => order.scheduledStart && new Date(order.scheduledStart) > now).sort((a, b) => new Date(a.scheduledStart) - new Date(b.scheduledStart))[0];
+      return { ...transaction, portfolio: { readiness, openWorkItems: activeOrders.length, atRiskItems: riskOrders.length, completedWorkItems: transactionOrders.filter(completedOrder).length, totalWorkItems: transactionOrders.filter(order => !cancelledOrder(order)).length, accessDaysRemaining: daysFromPhoenixToday(item.accessEndsAt, now), nextAppointment: nextAppointment ? { orderId: nextAppointment.id, service: nextAppointment.service, startsAt: nextAppointment.scheduledStart, endsAt: nextAppointment.scheduledEnd } : null, lastUpdatedAt: item.updatedAt } };
+    });
+    res.json({ data, summary: { clients: new Set(valid.map(item => String(item.customerId))).size, properties: data.length, closingWithinSevenDays: data.filter(item => item.daysUntilClose >= 0 && item.daysUntilClose <= 7).length, atRisk: data.filter(item => item.portfolio.atRiskItems > 0).length, ready: data.filter(item => item.portfolio.readiness?.percent === 100).length, accessExpiringWithinSevenDays: data.filter(item => item.portfolio.accessDaysRemaining >= 0 && item.portfolio.accessDaysRemaining <= 7).length } });
   } catch (error) { next(error); }
 });
 
@@ -407,27 +441,55 @@ router.get('/overview', async (req, res, next) => {
   try {
     const now = new Date();
     const transactions = await visibleTransactions(req.user.userId);
+    await AgentClientInvitation.updateMany(
+      { agentUserId: req.user.userId, status: 'pending', expiresAt: { $lte: now } },
+      { $set: { status: 'expired' }, $push: { history: { action: 'expired', occurredAt: now } } }
+    );
+    const transactionIds = transactions.map(item => item._id);
+    const [profile, pendingInvitations, activity, unreadNotifications, pendingDocumentReviews, pendingSchedulingRequests, hasServiceRequest] = await Promise.all([
+      RealEstateAgentProfile.findOne({ userId: req.user.userId }).lean(),
+      AgentClientInvitation.find({ agentUserId: req.user.userId, status: 'pending', expiresAt: { $gt: now } }).sort({ expiresAt: 1 }).limit(8).lean(),
+      PortalActivity.find({ userId: req.user.userId }).sort({ occurredAt: -1, createdAt: -1 }).limit(8).lean(),
+      Notification.countDocuments({ userId: req.user.userId, isRead: { $ne: true } }),
+      transactionIds.length ? InspectionParseDraft.find({ agentUserId: req.user.userId, transactionId: { $in: transactionIds }, status: 'draft' }).sort({ createdAt: -1 }).limit(8).lean() : [],
+      transactionIds.length ? AgentAvailabilityRequest.find({ agentUserId: req.user.userId, transactionId: { $in: transactionIds }, status: 'requested', expiresAt: { $gt: now } }).sort({ expiresAt: 1 }).limit(8).lean() : [],
+      transactionIds.length ? Order.exists({ $or: transactions.map(item => ({ propertyId: item.propertyId, customerId: item.customerId })) }) : false
+    ]);
+    const serializedProfile = serializeAgentProfile(profile || {}, req.user);
+    const setupSteps = [
+      { id: 'profile', label: 'Complete your agent profile', complete: serializedProfile.profileCompletion.complete, action: { kind: 'route', route: 'account', label: 'Complete profile' } },
+      { id: 'invite', label: 'Invite your first homeowner', complete: pendingInvitations.length > 0 || transactions.length > 0, action: { kind: 'invite', label: 'Invite homeowner' } },
+      { id: 'transaction', label: 'Connect your first property', complete: transactions.length > 0, action: { kind: 'route', route: 'portfolio', label: 'View portfolio' } },
+      { id: 'request', label: 'Create your first service request', complete: Boolean(hasServiceRequest), action: { kind: 'route', route: transactions.length ? 'requests' : 'portfolio', label: transactions.length ? 'Create request' : 'Connect property first' } }
+    ];
+    const quickActions = [
+      { id: 'invite', label: 'Invite homeowner', description: 'Connect a client and property', kind: 'invite', enabled: true },
+      { id: 'request', label: 'New service request', description: 'Coordinate work for a transaction', kind: 'route', route: 'requests', enabled: transactions.length > 0 },
+      { id: 'document', label: 'Upload document', description: 'Add an inspection or closing file', kind: 'route', route: 'documents', enabled: transactions.length > 0 },
+      { id: 'referral', label: 'Copy referral code', description: 'Share your agent referral code', kind: 'copy_referral', enabled: Boolean(profile?.referralCode) }
+    ];
+    const baseActionItems = [];
+    if (!serializedProfile.profileCompletion.complete) baseActionItems.push({ id: 'setup:profile', type: 'setup', severity: 'watch', title: 'Complete your agent profile', context: 'Add the missing professional details', reason: `${serializedProfile.profileCompletion.missingFields.length} field${serializedProfile.profileCompletion.missingFields.length === 1 ? '' : 's'} remaining`, action: { kind: 'route', route: 'account', label: 'Complete profile' } });
+    pendingInvitations.slice(0, 3).forEach(invitation => baseActionItems.push({ id: `invitation:${invitation._id}`, type: 'invitation', severity: 'watch', title: 'Homeowner invitation pending', context: invitation.transactionLabel, reason: `Expires ${invitation.expiresAt.toISOString()}`, deadline: invitation.expiresAt, action: { kind: 'route', route: 'portfolio', label: 'Review invitation' } }));
+    pendingDocumentReviews.slice(0, 3).forEach(draft => baseActionItems.push({ id: `document:${draft._id}`, type: 'document_review', severity: 'high', transactionId: String(draft.transactionId), title: 'Review inspection extraction', context: `${draft.items?.length || 0} extracted item${draft.items?.length === 1 ? '' : 's'}`, reason: 'Human review is required before using extracted findings', action: { kind: 'route', route: 'documents', label: 'Review document' } }));
+    if (unreadNotifications > 0) baseActionItems.push({ id: 'notifications:unread', type: 'notification', severity: 'watch', title: `${unreadNotifications} unread update${unreadNotifications === 1 ? '' : 's'}`, context: 'Messages and transaction notifications', reason: 'Review recent portal updates', action: { kind: 'route', route: 'notifications', label: 'View updates' } });
     if (!transactions.length) {
-      const [activity, unreadNotifications] = await Promise.all([
-        PortalActivity.find({ userId: req.user.userId }).sort({ occurredAt: -1, createdAt: -1 }).limit(8).lean(),
-        Notification.countDocuments({ userId: req.user.userId, isRead: { $ne: true } })
-      ]);
       return res.json({
         generatedAt: now.toISOString(), refreshAfterSeconds: 60,
-        summary: { activeTransactions: 0, closingWithinSevenDays: 0, openWorkItems: 0, atRiskItems: 0, upcomingVisits: 0 },
-        priorities: [], closings: [], appointments: [], openWorkItems: [],
+        summary: { activeTransactions: 0, actionsDue: baseActionItems.length, closingWithinSevenDays: 0, openWorkItems: 0, atRiskItems: 0, upcomingVisits: 0, unreadUpdates: unreadNotifications },
+        setupProgress: { completed: setupSteps.filter(item => item.complete).length, total: setupSteps.length, complete: setupSteps.every(item => item.complete), steps: setupSteps },
+        quickActions, signals: { pendingInvitations: pendingInvitations.length, pendingDocumentReviews: 0, pendingSchedulingRequests: 0 },
+        actionItems: baseActionItems, priorities: [], closings: [], appointments: [], deadlines: [], openWorkItems: [],
         activity: activity.map(item => ({ id: String(item._id), type: item.type, title: redactContact(item.title), summary: redactContact(item.summary), occurredAt: item.occurredAt || item.createdAt })),
         unreadNotificationCount: unreadNotifications
       });
     }
 
     const pairs = transactions.map(item => ({ propertyId: item.propertyId, customerId: item.customerId }));
-    const [customers, properties, rawOrders, activity, unreadNotifications] = await Promise.all([
+    const [customers, properties, rawOrders] = await Promise.all([
       Customer.find({ _id: { $in: transactions.map(item => item.customerId) } }).select('_id name status').lean(),
       Property.find({ _id: { $in: transactions.map(item => item.propertyId) } }).lean(),
-      Order.find({ $or: pairs }).populate('vendor', 'name legalBusinessName companyName category rocNumber rocLicenseNumber').sort({ createdAt: -1 }).limit(500).lean(),
-      PortalActivity.find({ userId: req.user.userId }).sort({ occurredAt: -1, createdAt: -1 }).limit(8).lean(),
-      Notification.countDocuments({ userId: req.user.userId, isRead: { $ne: true } })
+      Order.find({ $or: pairs }).populate('vendor', 'name legalBusinessName companyName category rocNumber rocLicenseNumber').sort({ createdAt: -1 }).limit(500).lean()
     ]);
     const enrichedOrders = await enrichOrders(rawOrders, transactions);
     const customerMap = new Map(customers.map(item => [String(item._id), item]));
@@ -472,11 +534,16 @@ router.get('/overview', async (req, res, next) => {
     const closingPriorities = closingWithinSevenDays.filter(item => item.openItemCount > 0 && !coveredTransactionIds.has(item.id)).map(item => ({ id: `transaction:${item.id}`, type: 'closing', severity: item.daysUntilClose <= 2 ? 'high' : 'watch', transactionId: item.id, orderId: null, title: item.label, context: `${item.client?.displayName || 'Client'} · ${item.property?.label || 'Property'}`, reason: `${item.openItemCount} open work item${item.openItemCount === 1 ? '' : 's'} before closing`, deadline: item.closeDate, daysRemaining: item.daysUntilClose, action: item.action }));
     const priorities = [...riskPriorities, ...closingPriorities].sort((a, b) => riskRank(a.severity) - riskRank(b.severity) || (a.daysRemaining ?? Number.MAX_SAFE_INTEGER) - (b.daysRemaining ?? Number.MAX_SAFE_INTEGER)).slice(0, 10);
     const appointments = upcomingOrders.slice(0, 10).map(order => { const transaction = safeForOrder(order); return { orderId: order.id, service: order.service, startsAt: order.scheduledStart, endsAt: order.scheduledEnd, transaction: transaction ? { id: transaction.id, label: transaction.label } : null, action: actionForOrder(order) }; });
+    const deadlines = closings.filter(item => item.closeDate).slice(0, 8).map(item => ({ id: `closing:${item.id}`, type: 'closing', title: item.label, label: 'Closing date', dueAt: item.closeDate, transactionId: item.id, daysRemaining: item.daysUntilClose, action: item.action }));
+    const schedulingItems = pendingSchedulingRequests.slice(0, 3).map(request => ({ id: `schedule:${request._id}`, type: 'scheduling', severity: 'info', transactionId: String(request.transactionId), orderId: request.orderId ? String(request.orderId) : null, title: 'Appointment request awaiting confirmation', context: safeTransactionMap.get(String(request.transactionId))?.label || 'Authorized transaction', reason: `Request expires ${request.expiresAt.toISOString()}`, deadline: request.expiresAt, action: { kind: 'route', route: 'requests', label: 'View request' } }));
+    const actionItems = [...riskPriorities, ...closingPriorities, ...baseActionItems, ...schedulingItems].sort((a, b) => riskRank(a.severity) - riskRank(b.severity) || new Date(a.deadline || 8640000000000000) - new Date(b.deadline || 8640000000000000)).slice(0, 12);
 
     res.json({
       generatedAt: now.toISOString(), refreshAfterSeconds: 60,
-      summary: { activeTransactions: transactions.length, closingWithinSevenDays: closingWithinSevenDays.length, openWorkItems: openOrders.length, atRiskItems: atRiskOrders.length, upcomingVisits: upcomingOrders.length },
-      priorities, closings, appointments, openWorkItems: openWorkItems.slice(0, 12),
+      summary: { activeTransactions: transactions.length, actionsDue: actionItems.length, closingWithinSevenDays: closingWithinSevenDays.length, openWorkItems: openOrders.length, atRiskItems: atRiskOrders.length, upcomingVisits: upcomingOrders.length, unreadUpdates: unreadNotifications },
+      setupProgress: { completed: setupSteps.filter(item => item.complete).length, total: setupSteps.length, complete: setupSteps.every(item => item.complete), steps: setupSteps },
+      quickActions, signals: { pendingInvitations: pendingInvitations.length, pendingDocumentReviews: pendingDocumentReviews.length, pendingSchedulingRequests: pendingSchedulingRequests.length },
+      actionItems, priorities, closings, appointments, deadlines, openWorkItems: openWorkItems.slice(0, 12),
       activity: activity.map(item => ({ id: String(item._id), type: item.type, title: redactContact(item.title), summary: redactContact(item.summary), propertyId: item.propertyId ? String(item.propertyId) : null, orderId: item.orderId ? String(item.orderId) : null, occurredAt: item.occurredAt || item.createdAt })),
       unreadNotificationCount: unreadNotifications
     });
@@ -504,8 +571,9 @@ router.get('/transactions', async (req, res, next) => { try { const transactions
 router.get('/transaction-history', async (req, res, next) => {
   try {
     await expireAgentTransactions(req.user.userId);
-    const items = await RealEstateTransaction.find({ agentUserId: req.user.userId, status: { $in: ['closed', 'revoked'] } }).select('_id label closeDate accessEndsAt status revokedAt updatedAt').sort({ closeDate: -1 }).limit(200).lean();
-    res.json({ data: items.map(item => ({ id: String(item._id), label: item.label, closeDate: item.closeDate, archivedAt: item.revokedAt || item.accessEndsAt || item.updatedAt, status: item.status, protectedAccessAvailable: false, capabilities: { canOpen: false, canDownloadPackage: false, canMessage: false } })) });
+    const limit = pageSize(req.query.limit); const items = await RealEstateTransaction.find({ agentUserId: req.user.userId, status: { $in: ['closed', 'revoked'] }, ...cursorQuery(req.query.cursor) }).select('_id label closeDate accessEndsAt status revokedAt updatedAt').sort({ _id: -1 }).limit(limit + 1).lean();
+    const hasMore = items.length > limit; const page = items.slice(0, limit);
+    res.json({ data: page.map(item => ({ id: String(item._id), label: item.label, closeDate: item.closeDate, archivedAt: item.revokedAt || item.accessEndsAt || item.updatedAt, status: item.status, protectedAccessAvailable: false, capabilities: { canOpen: false, canDownloadPackage: false, canMessage: false } })), nextCursor: hasMore ? String(page[page.length - 1]._id) : null });
   } catch (error) { next(error); }
 });
 router.get('/transactions/:transactionId', async (req, res, next) => { try { const transaction = await scopedTransaction(req, res); if (!transaction) return; const [customer, property] = await Promise.all([Customer.findById(transaction.customerId).select('_id name status').lean(), Property.findById(transaction.propertyId).lean()]); res.json({ transaction: serializeTransaction(transaction, { customer, property }) }); } catch (error) { next(error); } });
@@ -538,24 +606,49 @@ router.get('/orders', async (req, res, next) => {
     const transactions = await visibleTransactions(req.user.userId);
     if (!transactions.length) return res.json({ data: [] });
     const pairs = transactions.map(item => ({ propertyId: item.propertyId, customerId: item.customerId }));
-    const orders = await Order.find({ $or: pairs }).populate('vendor', 'name legalBusinessName companyName category rocNumber rocLicenseNumber').sort({ createdAt: -1 }).limit(500).lean();
-    res.json({ data: await enrichOrders(orders, transactions) });
+    const limit = pageSize(req.query.limit); const query = { $and: [{ $or: pairs }, cursorQuery(req.query.cursor)] };
+    const orders = await Order.find(query).populate('vendor', 'name legalBusinessName companyName category rocNumber rocLicenseNumber').sort({ _id: -1 }).limit(limit + 1).lean();
+    const hasMore = orders.length > limit; const page = orders.slice(0, limit);
+    res.json({ data: await enrichOrders(page, transactions), nextCursor: hasMore ? String(page[page.length - 1]._id) : null });
   } catch (error) { next(error); }
 });
 
 router.get('/activity', async (req, res, next) => {
   try {
     const limit = Math.min(100, Math.max(1, Number.parseInt(req.query.limit, 10) || 30));
-    const items = await PortalActivity.find({ userId: req.user.userId }).sort({ createdAt: -1 }).limit(limit).lean();
-    res.json({ data: items.map(item => ({ id: String(item._id), type: item.type, title: redactContact(item.title), summary: redactContact(item.summary), propertyId: item.propertyId ? String(item.propertyId) : null, orderId: item.orderId ? String(item.orderId) : null, createdAt: item.createdAt })) });
+    const items = await PortalActivity.find({ userId: req.user.userId, ...cursorQuery(req.query.cursor) }).sort({ _id: -1 }).limit(limit + 1).lean();
+    const hasMore = items.length > limit; const page = items.slice(0, limit);
+    res.json({ data: page.map(item => ({ id: String(item._id), type: item.type, title: redactContact(item.title), summary: redactContact(item.summary), propertyId: item.propertyId ? String(item.propertyId) : null, orderId: item.orderId ? String(item.orderId) : null, createdAt: item.createdAt })), nextCursor: hasMore ? String(page[page.length - 1]._id) : null });
   } catch (error) { next(error); }
 });
 
 router.get('/notifications', async (req, res, next) => {
   try {
-    const items = await Notification.find({ userId: req.user.userId }).sort({ createdAt: -1 }).limit(100).lean();
-    const data = items.map(item => ({ id: String(item._id), title: redactContact(item.title), message: redactContact(item.message), type: item.type, priority: item.priority, isRead: item.isRead === true, actionUrl: /^#transactions(?:\/[^/?#]+)?$/.test(String(item.actionUrl || '')) ? item.actionUrl : null, createdAt: item.createdAt }));
-    res.json({ data, unreadCount: data.filter(item => !item.isRead).length });
+    const limit = pageSize(req.query.limit); const query = { userId: req.user.userId, ...cursorQuery(req.query.cursor) };
+    if (req.query.unread === 'true') query.isRead = { $ne: true };
+    const items = await Notification.find(query).sort({ _id: -1 }).limit(limit + 1).lean();
+    const hasMore = items.length > limit; const page = items.slice(0, limit);
+    const data = page.map(item => ({ id: String(item._id), title: redactContact(item.title), message: redactContact(item.message), type: item.type, priority: item.priority, isRead: item.isRead === true, actionUrl: /^#transactions(?:\/[^/?#]+)?$/.test(String(item.actionUrl || '')) ? item.actionUrl : null, createdAt: item.createdAt }));
+    const unreadCount = await Notification.countDocuments({ userId: req.user.userId, isRead: { $ne: true } });
+    res.json({ data, unreadCount, nextCursor: hasMore ? data[data.length - 1]?.id : null });
+  } catch (error) { next(error); }
+});
+
+router.patch('/notifications/read-all', writes, async (req, res, next) => {
+  try { const result = await Notification.updateMany({ userId: req.user.userId, isRead: { $ne: true } }, { $set: { isRead: true } }); res.json({ updatedCount: result.modifiedCount || 0 }); } catch (error) { next(error); }
+});
+
+router.get('/notification-preferences', async (req, res, next) => {
+  try { const preferences = await AgentNotificationPreference.findOne({ userId: req.user.userId }).lean(); res.json({ preferences: preferences || { portalEnabled: true, emailEnabled: true, categories: { deadlines: true, documents: true, messages: true, scheduling: true, packages: true, access: true } } }); } catch (error) { next(error); }
+});
+
+router.patch('/notification-preferences', writes, async (req, res, next) => {
+  try {
+    const { portalEnabled, emailEnabled } = req.body || {};
+    const categories = {}; for (const key of ['deadlines', 'documents', 'messages', 'scheduling', 'packages', 'access']) if (typeof req.body?.categories?.[key] === 'boolean') categories[`categories.${key}`] = req.body.categories[key];
+    const updates = { ...categories }; if (typeof portalEnabled === 'boolean') updates.portalEnabled = portalEnabled; if (typeof emailEnabled === 'boolean') updates.emailEnabled = emailEnabled;
+    const preferences = await AgentNotificationPreference.findOneAndUpdate({ userId: req.user.userId }, { $set: updates, $setOnInsert: { userId: req.user.userId } }, { new: true, upsert: true, setDefaultsOnInsert: true }).lean();
+    res.json({ preferences });
   } catch (error) { next(error); }
 });
 
@@ -582,10 +675,22 @@ router.post('/transactions/:transactionId/documents', writes, uploadDocument, as
     const document = { documentId: crypto.randomUUID(), name, url: `/uploads/${encodeURIComponent(filename)}`, type: req.file.mimetype, size: req.file.size, storageProvider: 'gridfs', fileId: storedId, uploadedBy: String(req.user.userId) };
     const updated = await RealEstateTransaction.findOneAndUpdate({ _id: transaction._id, ...nowFilter(req.user.userId) }, { $push: { documents: document } }, { new: true });
     if (!updated) throw Object.assign(new Error('Transaction access expired before the upload completed'), { status: 409 });
-    await PortalActivity.create({ userId: req.user.userId, customerId: transaction.customerId, propertyId: transaction.propertyId, type: 'agent_inspection_uploaded', title: 'Inspection report uploaded', summary: name });
+    const parseResult = await parseInspectionDocument({ buffer: req.file.buffer, mimeType: req.file.mimetype, filename: name }).catch(error => ({ provider: process.env.INSPECTION_PARSER_PROVIDER || 'manual', status: 'failed', items: [], message: error.message }));
+    await Promise.all([
+      PortalActivity.create({ userId: req.user.userId, customerId: transaction.customerId, propertyId: transaction.propertyId, type: 'agent_inspection_uploaded', title: 'Inspection report uploaded', summary: name }),
+      InspectionParseDraft.findOneAndUpdate({ transactionId: transaction._id, documentId: document.documentId }, { $set: { agentUserId: req.user.userId, provider: parseResult.provider, providerVersion: parseResult.providerVersion, status: parseResult.status, items: parseResult.items || [], rawMetadata: { message: parseResult.message } } }, { upsert: true, new: true, setDefaultsOnInsert: true })
+    ]);
     await notifyHomeownersOfAgentUpload(transaction, document);
-    res.status(201).json({ transaction: serializeTransaction(updated) });
+    increment('agent_document_uploads', { status: 'success', type: req.file.mimetype });
+    res.status(201).json({ transaction: serializeTransaction(updated), document: { id: document.documentId, name: document.name }, extraction: { status: parseResult.status, items: parseResult.items || [], message: parseResult.message } });
   } catch (error) { if (storedId && mongoose.connection.db) await new GridFSBucket(mongoose.connection.db, { bucketName: 'uploads' }).delete(storedId).catch(() => {}); next(error); }
+});
+
+router.get('/transactions/:transactionId/documents/:documentId/extraction', async (req, res, next) => {
+  try { const transaction = await scopedTransaction(req, res, 'viewDocuments'); if (!transaction) return; const draft = await InspectionParseDraft.findOne({ transactionId: transaction._id, documentId: req.params.documentId }).lean(); if (!draft) return res.status(404).json({ message: 'Extraction draft not found' }); res.json({ extraction: { id: String(draft._id), status: draft.status, provider: draft.provider, items: draft.items || [], reviewedAt: draft.reviewedAt } }); } catch (error) { next(error); }
+});
+router.post('/transactions/:transactionId/documents/:documentId/extraction/review', writes, async (req, res, next) => {
+  try { const transaction = await scopedTransaction(req, res, 'uploadInspection'); if (!transaction) return; if (!Array.isArray(req.body?.items)) return res.status(400).json({ message: 'Reviewed items are required' }); const items = req.body.items.slice(0, 100).map(item => ({ category: clean(item.category, 120), summary: clean(item.summary, 1000), confidence: Number.isFinite(Number(item.confidence)) ? Math.max(0, Math.min(1, Number(item.confidence))) : undefined })).filter(item => item.summary); const draft = await InspectionParseDraft.findOneAndUpdate({ transactionId: transaction._id, documentId: req.params.documentId, agentUserId: req.user.userId }, { $set: { status: 'reviewed', items, reviewedAt: new Date(), reviewedBy: req.user.userId } }, { new: true }); if (!draft) return res.status(404).json({ message: 'Extraction draft not found' }); res.json({ extraction: { id: String(draft._id), status: draft.status, items: draft.items } }); } catch (error) { next(error); }
 });
 
 router.get('/transactions/:transactionId/documents/:documentId', async (req, res, next) => {
@@ -707,9 +812,31 @@ router.get('/transactions/:transactionId/request-guidance', async (req, res, nex
     res.json({
       serviceCategory,
       estimateTurnaround: observedMedian == null ? null : { medianHours: Math.round(observedMedian * 10) / 10, sampleSize: turnaroundHours.length, source: 'historical_sent_estimates' },
-      nextSchedulingAvailability: nextSlot ? { date: nextSlot.startsAt, endsAt: nextSlot.endsAt, source: 'staff_confirmed_vendor_calendar', guaranteed: false } : null,
+      nextSchedulingAvailability: nextSlot ? { slotId: String(nextSlot._id), date: nextSlot.startsAt, endsAt: nextSlot.endsAt, source: 'staff_confirmed_vendor_calendar', guaranteed: false } : null,
       generatedAt: new Date()
     });
+  } catch (error) { next(error); }
+});
+
+router.post('/transactions/:transactionId/availability-requests', writes, async (req, res, next) => {
+  try {
+    const transaction = await scopedTransaction(req, res, 'requestService'); if (!transaction) return;
+    if (!validId(req.body?.slotId)) return res.status(400).json({ message: 'A valid availability slot is required' });
+    const slot = await VendorAvailabilitySlot.findOne({ _id: req.body.slotId, status: 'confirmed_available', startsAt: { $gt: new Date() } }).lean();
+    if (!slot) return res.status(409).json({ message: 'This availability window is no longer active' });
+    const property = await Property.findById(transaction.propertyId).select('postalCode').lean();
+    if (!slot.postalCodes.includes(property?.postalCode)) return res.status(409).json({ message: 'This availability window does not serve the property ZIP code' });
+    const vendor = await Vendor.findById(slot.vendorId).lean(); if (!activeCompliance(vendor)) return res.status(409).json({ message: 'The vendor is no longer compliant for this window' });
+    const conflict = await JobSchedule.exists({ vendorId: slot.vendorId, status: { $in: ['pending_vendor', 'accepted'] }, proposedStart: { $lt: slot.endsAt }, proposedEnd: { $gt: slot.startsAt } }); if (conflict) return res.status(409).json({ message: 'The vendor now has a conflicting schedule' });
+    let orderId;
+    if (req.body?.orderId) { if (!validId(req.body.orderId)) return res.status(400).json({ message: 'Invalid work item' }); const order = await Order.findOne({ _id: req.body.orderId, customerId: transaction.customerId, propertyId: transaction.propertyId }).select('_id').lean(); if (!order) return res.status(404).json({ message: 'Work item not found for this transaction' }); orderId = order._id; }
+    const existing = await AgentAvailabilityRequest.findOne({ availabilitySlotId: slot._id, agentUserId: req.user.userId, status: 'requested', expiresAt: { $gt: new Date() } }).lean();
+    if (existing) return res.status(409).json({ message: 'You already requested this availability window' });
+    const expiresAt = new Date(Math.min(new Date(slot.startsAt).getTime(), Date.now() + 24 * 60 * 60 * 1000));
+    const item = await AgentAvailabilityRequest.create({ transactionId: transaction._id, orderId, availabilitySlotId: slot._id, agentUserId: req.user.userId, customerId: transaction.customerId, propertyId: transaction.propertyId, expiresAt, history: [{ action: 'requested', actorId: req.user.userId }] });
+    const staff = await User.find({ role: { $in: ['admin', 'manager', 'account_rep'] }, isActive: true }).select('_id').lean();
+    await Notification.insertMany(staff.map(user => ({ userId: user._id, title: 'Agent requested a scheduling window', message: `Review the requested ${slot.serviceCategory} availability before it expires.`, type: 'order', priority: 'medium', actionUrl: '#agent-requests', metadata: { transactionId: transaction._id, availabilityRequestId: item._id } })));
+    res.status(201).json({ request: { id: String(item._id), status: item.status, expiresAt } });
   } catch (error) { next(error); }
 });
 
@@ -785,7 +912,8 @@ router.get('/referrals', async (req, res, next) => { try {
   const orders = referrals.length ? await Order.find({ $or: referrals.map(item => ({ customerId: item.customerId, propertyId: item.propertyId })) }).select('customerId propertyId workflowStatus status createdAt completedAt').lean() : [];
   let convertedClients = 0; let convertedJobs = 0; let completedJobs = 0;
   const data = referrals.map(item => { const related = orders.filter(order => String(order.customerId) === String(item.customerId) && String(order.propertyId) === String(item.propertyId)); const converted = related.length; const completed = related.filter(order => order.completedAt || order.workflowStatus === 'completed').length; if (converted) convertedClients += 1; convertedJobs += converted; completedJobs += completed; return serializeReferral(item, { status: converted ? 'converted' : 'attributed', convertedAt: related[0]?.createdAt, convertedJobCount: converted, completedJobCount: completed, transaction: transactionMap.get(String(item.transactionId)), property: propertyMap.get(String(item.propertyId)) }); });
-  res.json({ data, totals: { leads: referrals.length, convertedClients, convertedJobs, completedJobs }, referralCode: profile?.referralCode || null });
+  const ledger = await AgentReferralLedger.find({ agentUserId: req.user.userId, status: { $in: ['approved', 'issued'] } }).select('transactionId units label status approvedAt issuedAt').sort({ createdAt: -1 }).lean();
+  res.json({ data, totals: { leads: referrals.length, convertedClients, convertedJobs, completedJobs, approvedRewardUnits: ledger.reduce((sum, item) => sum + Number(item.units || 0), 0) }, rewards: ledger.map(item => ({ id: String(item._id), transactionId: String(item.transactionId), units: item.units, label: item.label, status: item.status, approvedAt: item.approvedAt, issuedAt: item.issuedAt })), referralCode: profile?.referralCode || null });
 } catch (error) { next(error); } });
 
 router.use((error, _req, res, _next) => { console.error('Agent portal error:', error?.name || 'Error', error?.message || ''); if (error?.code === 11000) return res.status(409).json({ message: 'A pending invitation already exists for this homeowner and property' }); res.status(error.status || (['ValidationError', 'CastError'].includes(error.name) ? 400 : 500)).json({ message: error.message || 'Agent portal request failed' }); });

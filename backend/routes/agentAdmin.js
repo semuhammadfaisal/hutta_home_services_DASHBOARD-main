@@ -10,7 +10,9 @@ const RealEstateAgentProfile = require('../models/RealEstateAgentProfile');
 const RealEstateTransaction = require('../models/RealEstateTransaction');
 const Notification = require('../models/Notification');
 const Order = require('../models/Order');
+const JobSchedule = require('../models/JobSchedule');
 const PortalActivity = require('../models/PortalActivity');
+const ResidentialMessage = require('../models/ResidentialMessage');
 const User = require('../models/User');
 const { agentPermissions, calculateAccessExpiry, createInvitationToken, hashInvitationToken, membershipPermissions } = require('../utils/agentAccess');
 const { deadlineRisk } = require('../utils/agentRequests');
@@ -19,11 +21,26 @@ const { synchronizeWorkflowOrder } = require('../utils/workflowSync');
 
 const router = express.Router();
 const VendorAvailabilitySlot = require('../models/VendorAvailabilitySlot');
+const AgentAvailabilityRequest = require('../models/AgentAvailabilityRequest');
+const AgentReferralLedger = require('../models/AgentReferralLedger');
 const Vendor = require('../models/Vendor');
+const VendorCalendarConnection = require('../models/VendorCalendarConnection');
+const { fetchAvailability } = require('../utils/vendorCalendarProvider');
+const { increment, observe, snapshot: agentMetrics } = require('../utils/agentPortalMetrics');
 const { activeCompliance, tradeMatches, serviceAreaMatches } = require('../utils/vendorLeadDistribution');
 const { SERVICE_CATEGORIES } = require('../utils/residentialRequests');
 const validId = value => mongoose.Types.ObjectId.isValid(String(value || ''));
 const clean = (value, max) => String(value || '').trim().slice(0, max);
+router.use((req, res, next) => { const started = Date.now(); res.on('finish', () => { observe('agent_admin_request', Date.now() - started, { method: req.method, route: req.route?.path || req.path, status: res.statusCode }); if (res.statusCode >= 500) increment('agent_admin_errors', { route: req.path, status: res.statusCode }); }); next(); });
+const cursorFilter = value => validId(value) ? { _id: { $lt: value } } : {};
+const pageSize = value => Math.min(100, Math.max(10, Number(value) || 50));
+const slotPayload = slot => ({
+  id: String(slot._id), vendorId: String(slot.vendorId?._id || slot.vendorId),
+  vendorName: slot.vendorId?.name || slot.vendorId?.legalBusinessName || slot.vendorId?.companyName || '',
+  serviceCategory: slot.serviceCategory, postalCodes: slot.postalCodes || [], startsAt: slot.startsAt,
+  endsAt: slot.endsAt, status: slot.status, confirmedBy: slot.confirmedBy, confirmedAt: slot.confirmedAt,
+  createdAt: slot.createdAt, updatedAt: slot.updatedAt
+});
 const agentProfilePayload = (user, profile, counts = {}) => {
   const required = { firstName: user?.firstName, lastName: user?.lastName, phone: user?.phone, brokerageName: profile?.brokerageName, licenseNumber: profile?.licenseNumber };
   const missingFields = Object.entries(required).filter(([, value]) => !String(value || '').trim()).map(([key]) => key);
@@ -88,6 +105,43 @@ router.get('/agents/:agentUserId', async (req, res, next) => {
     });
   } catch (error) { next(error); }
 });
+router.get('/agents/:agentUserId/access-history', async (req, res, next) => {
+  try {
+    if (!validId(req.params.agentUserId)) return res.status(400).json({ message: 'Invalid agent id' });
+    const transactions = await RealEstateTransaction.find({ agentUserId: req.params.agentUserId }).select('_id label accessHistory status closeDate accessEndsAt createdAt').sort({ createdAt: -1 }).lean();
+    const data = transactions.flatMap(transaction => (transaction.accessHistory || []).map(event => ({
+      transactionId: String(transaction._id), transactionLabel: transaction.label, transactionStatus: transaction.status,
+      action: event.action, actorId: event.actorId ? String(event.actorId) : null, reason: event.reason || '',
+      previousEndsAt: event.previousEndsAt, newEndsAt: event.newEndsAt, occurredAt: event.occurredAt || transaction.createdAt
+    }))).sort((a, b) => new Date(b.occurredAt) - new Date(a.occurredAt));
+    res.set('Cache-Control', 'no-store').json({ data });
+  } catch (error) { next(error); }
+});
+router.get('/availability-slots', async (req, res, next) => {
+  try {
+    const limit = pageSize(req.query.limit); const query = { ...cursorFilter(req.query.cursor) };
+    if (['confirmed_available', 'reserved', 'withdrawn', 'expired'].includes(req.query.status)) query.status = req.query.status;
+    if (validId(req.query.vendorId)) query.vendorId = req.query.vendorId;
+    if (SERVICE_CATEGORIES.includes(req.query.serviceCategory)) query.serviceCategory = req.query.serviceCategory;
+    if (/^\d{5}$/.test(String(req.query.postalCode || ''))) query.postalCodes = String(req.query.postalCode);
+    const rows = await VendorAvailabilitySlot.find(query).populate('vendorId', 'name legalBusinessName companyName').sort({ _id: -1 }).limit(limit + 1).lean();
+    const hasMore = rows.length > limit; const data = rows.slice(0, limit).map(slotPayload);
+    res.set('Cache-Control', 'no-store').json({ data, nextCursor: hasMore ? data[data.length - 1]?.id : null });
+  } catch (error) { next(error); }
+});
+router.get('/calendar-connections', async (_req, res, next) => {
+  try { const rows = await VendorCalendarConnection.find().populate('vendorId', 'name legalBusinessName companyName').sort({ createdAt: -1 }).lean(); res.json({ data: rows.map(item => ({ id: String(item._id), vendorId: String(item.vendorId?._id || item.vendorId), vendorName: item.vendorId?.name || item.vendorId?.legalBusinessName || item.vendorId?.companyName, provider: item.provider, externalCalendarId: item.externalCalendarId, credentialKey: item.credentialKey, status: item.status, lastSyncedAt: item.lastSyncedAt, lastError: item.lastError })) }); } catch (error) { next(error); }
+});
+router.post('/calendar-connections', async (req, res, next) => {
+  try { if (!validId(req.body?.vendorId) || !['manual', 'generic_json'].includes(req.body?.provider)) return res.status(400).json({ message: 'Valid vendor and calendar provider are required' }); const item = await VendorCalendarConnection.findOneAndUpdate({ vendorId: req.body.vendorId, provider: req.body.provider, externalCalendarId: clean(req.body.externalCalendarId, 240) }, { $set: { credentialKey: clean(req.body.credentialKey, 80), status: 'active', createdBy: req.user.userId } }, { upsert: true, new: true, setDefaultsOnInsert: true }); res.status(201).json({ connection: { id: String(item._id), status: item.status } }); } catch (error) { next(error); }
+});
+router.post('/calendar-connections/:id/sync', async (req, res, next) => {
+  try {
+    if (!validId(req.params.id)) return res.status(400).json({ message: 'Invalid calendar connection' }); const connection = await VendorCalendarConnection.findById(req.params.id); if (!connection || connection.status === 'disabled') return res.status(404).json({ message: 'Active calendar connection not found' });
+    try { const windows = await fetchAvailability(connection); let imported = 0; for (const window of windows) { await VendorAvailabilitySlot.findOneAndUpdate({ vendorId: connection.vendorId, serviceCategory: window.serviceCategory, startsAt: window.startsAt, endsAt: window.endsAt }, { $set: { postalCodes: window.postalCodes, status: 'confirmed_available', confirmedBy: req.user.userId, confirmedAt: new Date() } }, { upsert: true, setDefaultsOnInsert: true }); imported += 1; } connection.status = 'active'; connection.lastSyncedAt = new Date(); connection.lastError = undefined; await connection.save(); res.json({ imported, syncedAt: connection.lastSyncedAt }); }
+    catch (error) { connection.status = 'error'; connection.lastError = clean(error.message, 1000); await connection.save(); throw Object.assign(error, { status: 502 }); }
+  } catch (error) { next(error); }
+});
 router.post('/availability-slots', async (req, res, next) => {
   try {
     const { vendorId, serviceCategory } = req.body;
@@ -97,8 +151,26 @@ router.post('/availability-slots', async (req, res, next) => {
     const vendor = await Vendor.findById(vendorId).lean();
     if (!activeCompliance(vendor)) return res.status(409).json({ message: 'Vendor compliance is not current' });
     if (!tradeMatches(vendor, { service: serviceCategory }) || postalCodes.some(postalCode => !serviceAreaMatches(vendor, {}, { postalCode }))) return res.status(409).json({ message: 'Service or ZIP codes do not match the vendor profile' });
+    const overlap = await VendorAvailabilitySlot.exists({ vendorId, status: 'confirmed_available', startsAt: { $lt: endsAt }, endsAt: { $gt: startsAt } });
+    if (overlap) return res.status(409).json({ message: 'This vendor already has overlapping confirmed availability' });
     const slot = await VendorAvailabilitySlot.create({ vendorId, serviceCategory, postalCodes, startsAt, endsAt, confirmedBy: req.user.userId });
-    res.status(201).json({ id: String(slot._id), startsAt, endsAt, postalCodes });
+    res.status(201).json({ slot: slotPayload(slot) });
+  } catch (error) { next(error); }
+});
+router.patch('/availability-slots/:id', async (req, res, next) => {
+  try {
+    if (!validId(req.params.id)) return res.status(400).json({ message: 'Invalid slot ID' });
+    const slot = await VendorAvailabilitySlot.findById(req.params.id);
+    if (!slot) return res.status(404).json({ message: 'Slot not found' });
+    const startsAt = req.body.startsAt ? new Date(req.body.startsAt) : slot.startsAt;
+    const endsAt = req.body.endsAt ? new Date(req.body.endsAt) : slot.endsAt;
+    const postalCodes = Array.isArray(req.body.postalCodes) ? [...new Set(req.body.postalCodes.map(String))] : slot.postalCodes;
+    const serviceCategory = req.body.serviceCategory || slot.serviceCategory;
+    if (!SERVICE_CATEGORIES.includes(serviceCategory) || !Number.isFinite(startsAt.getTime()) || !Number.isFinite(endsAt.getTime()) || endsAt <= startsAt || postalCodes.some(zip => !/^\d{5}$/.test(zip))) return res.status(400).json({ message: 'Valid service, window, and ZIP codes are required' });
+    const overlap = await VendorAvailabilitySlot.exists({ _id: { $ne: slot._id }, vendorId: slot.vendorId, status: 'confirmed_available', startsAt: { $lt: endsAt }, endsAt: { $gt: startsAt } });
+    if (overlap) return res.status(409).json({ message: 'This vendor already has overlapping confirmed availability' });
+    Object.assign(slot, { serviceCategory, postalCodes, startsAt, endsAt, confirmedBy: req.user.userId, confirmedAt: new Date() });
+    await slot.save(); res.json({ slot: slotPayload(slot) });
   } catch (error) { next(error); }
 });
 router.post('/availability-slots/:id/withdraw', async (req, res, next) => {
@@ -108,6 +180,52 @@ router.post('/availability-slots/:id/withdraw', async (req, res, next) => {
     if (!slot) return res.status(404).json({ message: 'Slot not found' });
     res.json({ id: String(slot._id), status: slot.status });
   } catch (error) { next(error); }
+});
+router.get('/availability-requests', async (req, res, next) => {
+  try {
+    const limit = pageSize(req.query.limit); const query = { ...cursorFilter(req.query.cursor) };
+    if (['requested', 'confirmed', 'declined', 'cancelled', 'expired'].includes(req.query.status)) query.status = req.query.status;
+    const rows = await AgentAvailabilityRequest.find(query).populate('availabilitySlotId').populate('agentUserId', 'firstName lastName email').sort({ _id: -1 }).limit(limit + 1).lean();
+    const hasMore = rows.length > limit; const data = rows.slice(0, limit).map(item => ({ id: String(item._id), transactionId: String(item.transactionId), orderId: item.orderId ? String(item.orderId) : null, agent: item.agentUserId ? { id: String(item.agentUserId._id), name: `${item.agentUserId.firstName || ''} ${item.agentUserId.lastName || ''}`.trim(), email: item.agentUserId.email } : null, slot: item.availabilitySlotId ? slotPayload(item.availabilitySlotId) : null, status: item.status, expiresAt: item.expiresAt, history: item.history, createdAt: item.createdAt }));
+    res.json({ data, nextCursor: hasMore ? data[data.length - 1]?.id : null });
+  } catch (error) { next(error); }
+});
+router.post('/availability-requests/:id/decision', async (req, res, next) => {
+  try {
+    if (!validId(req.params.id) || !['confirmed', 'declined'].includes(req.body?.decision)) return res.status(400).json({ message: 'Valid request and decision are required' });
+    const item = await AgentAvailabilityRequest.findOne({ _id: req.params.id, status: 'requested', expiresAt: { $gt: new Date() } });
+    if (!item) return res.status(404).json({ message: 'Active availability request not found' });
+    const slot = await VendorAvailabilitySlot.findOne({ _id: item.availabilitySlotId, status: 'confirmed_available', startsAt: { $gt: new Date() } });
+    if (!slot && req.body.decision === 'confirmed') return res.status(409).json({ message: 'The availability slot is no longer active' });
+    if (req.body.decision === 'confirmed') {
+      const conflict = await JobSchedule.exists({ vendorId: slot.vendorId, status: { $in: ['pending_vendor', 'accepted'] }, proposedStart: { $lt: slot.endsAt }, proposedEnd: { $gt: slot.startsAt } });
+      if (conflict) return res.status(409).json({ message: 'The vendor now has a conflicting schedule' });
+      slot.status = 'reserved'; await slot.save();
+      await AgentAvailabilityRequest.updateMany({ _id: { $ne: item._id }, availabilitySlotId: slot._id, status: 'requested' }, { $set: { status: 'declined' }, $push: { history: { action: 'declined', actorId: req.user.userId, reason: 'Availability window reserved for another request' } } });
+    }
+    item.status = req.body.decision; item.history.push({ action: req.body.decision, actorId: req.user.userId, reason: clean(req.body.reason, 1000) }); await item.save();
+    await Notification.create({ userId: item.agentUserId, title: req.body.decision === 'confirmed' ? 'Scheduling request confirmed' : 'Scheduling request declined', message: req.body.decision === 'confirmed' ? 'SMPLfix confirmed the requested availability window.' : (clean(req.body.reason, 500) || 'The requested window could not be confirmed.'), type: 'order', priority: 'medium', actionUrl: `#transactions/${item.transactionId}`, metadata: { transactionId: item.transactionId, availabilityRequestId: item._id } });
+    res.json({ request: { id: String(item._id), status: item.status } });
+  } catch (error) { next(error); }
+});
+router.get('/metrics', (_req, res) => res.set('Cache-Control', 'no-store').json(agentMetrics()));
+router.get('/retention-report', async (_req, res, next) => {
+  try {
+    const years = Math.min(10, Math.max(1, Number(process.env.AGENT_RECORD_RETENTION_YEARS) || 7)); const cutoff = new Date(); cutoff.setUTCFullYear(cutoff.getUTCFullYear() - years);
+    const [archivedTransactions, messages, invitations, activities] = await Promise.all([
+      RealEstateTransaction.countDocuments({ status: { $in: ['closed', 'revoked'] }, updatedAt: { $lt: cutoff } }),
+      ResidentialMessage.countDocuments({ senderType: 'agent', createdAt: { $lt: cutoff } }),
+      AgentClientInvitation.countDocuments({ status: { $in: ['accepted', 'expired', 'revoked'] }, updatedAt: { $lt: cutoff } }),
+      PortalActivity.countDocuments({ type: /^agent_/, createdAt: { $lt: cutoff } })
+    ]);
+    res.set('Cache-Control', 'no-store').json({ policy: { retentionYears: years, cutoff, deletionMode: 'review_required', legalHoldSupported: true }, candidates: { archivedTransactions, messages, invitations, activities } });
+  } catch (error) { next(error); }
+});
+router.get('/referral-ledger', async (req, res, next) => {
+  try { const rows = await AgentReferralLedger.find(validId(req.query.agentUserId) ? { agentUserId: req.query.agentUserId } : {}).sort({ createdAt: -1 }).limit(250).lean(); res.json({ data: rows.map(item => ({ id: String(item._id), agentUserId: String(item.agentUserId), attributionId: String(item.attributionId), transactionId: String(item.transactionId), units: item.units, label: item.label, status: item.status, reason: item.reason, approvedAt: item.approvedAt, issuedAt: item.issuedAt, createdAt: item.createdAt })) }); } catch (error) { next(error); }
+});
+router.post('/referral-ledger/:id/status', async (req, res, next) => {
+  try { if (!validId(req.params.id) || !['approved', 'issued', 'voided'].includes(req.body?.status)) return res.status(400).json({ message: 'Valid ledger entry and status are required' }); const update = { status: req.body.status, reason: clean(req.body.reason, 1000) }; if (req.body.status === 'approved') Object.assign(update, { approvedBy: req.user.userId, approvedAt: new Date() }); if (req.body.status === 'issued') update.issuedAt = new Date(); const item = await AgentReferralLedger.findByIdAndUpdate(req.params.id, { $set: update }, { new: true }); if (!item) return res.status(404).json({ message: 'Ledger entry not found' }); res.json({ entry: { id: String(item._id), status: item.status } }); } catch (error) { next(error); }
 });
 
 router.get('/requests', async (_req, res, next) => {

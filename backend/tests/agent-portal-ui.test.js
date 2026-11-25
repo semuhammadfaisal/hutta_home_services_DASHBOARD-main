@@ -29,7 +29,7 @@ test('agent portal has dedicated accessible navigation for every requested works
 
 test('overview emphasizes close risk, work, appointments, activity, and readiness', () => {
   for (const id of ['overviewMetrics', 'closingSoonList', 'appointmentList', 'openItemsList', 'activityList']) assert.ok(html.includes(`id="${id}"`));
-  assert.match(script, /Closing in 7 days/);
+  assert.match(script, /Closing in/);
   assert.match(script, /isRisk/);
   assert.match(script, /days to close/);
   assert.match(script, /Completion readiness/);

@@ -49,6 +49,33 @@ test('residential portal has the required semantic views and dashboard modules',
   assert.doesNotMatch(html, /admin-dashboard\.js|dashboard-script\.js|data-role-select|portal dropdown/i);
 });
 
+test('home dashboard prioritizes real customer actions and property insights', () => {
+  const html = read('pages/residential-portal.html');
+  const client = read('assets/js/residential-portal.js');
+  const css = read('assets/css/residential-portal.css');
+  for (const id of [
+    'homeActionList', 'homeProgressContent', 'homeVisitContent', 'homeAmountDue',
+    'homeMaintenanceDue', 'homeReadinessContent', 'homeMaintenanceList', 'homeCompletionPanel'
+  ]) assert.match(html, new RegExp(`id="${id}"`), `missing ${id}`);
+  assert.match(client, /function renderActionCenter/);
+  assert.match(client, /function renderHomeProgress/);
+  assert.match(client, /function renderNextAppointment/);
+  assert.match(client, /function propertyReadiness/);
+  assert.match(client, /async function loadHomeInsights/);
+  assert.match(client, /getResidentialMaintenance\(propertyId\)/);
+  assert.match(client, /getResidentialNotifications\(\)/);
+  assert.match(client, /data-pay-invoice/);
+  assert.match(client, /data-estimate-detail/);
+  assert.match(client, /calendar\.google\.com\/calendar\/render/);
+  assert.match(css, /\.home-action-item/);
+  assert.match(css, /\.metric-grid--dashboard/);
+  assert.match(css, /\.home-action-icon[^}]*display:\s*grid/);
+  assert.doesNotMatch(css, /\.home-action-item span\s*\{\s*display:\s*block/);
+  assert.match(css, /\.book-again-list > \.empty-state[^}]*grid-column:\s*1 \/ -1/);
+  assert.match(css, /\.home-visit-content > \.empty-state[^}]*grid-column:\s*1 \/ -1/);
+  assert.doesNotMatch(client, /vendorCost|markup|profit|margin/);
+});
+
 test('property record summarizes requested-service financial and workflow progress', () => {
   const html = read('pages/residential-portal.html');
   const client = read('assets/js/residential-portal.js');

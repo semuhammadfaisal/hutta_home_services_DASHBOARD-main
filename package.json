@@ -8,6 +8,7 @@
     "dev": "nodemon backend/server.js",
     "audit:smplfix": "node scripts/smplfix-audit.js",
     "test": "npm --prefix backend test",
+    "test:agent:e2e": "playwright test e2e/agent-portal.spec.js",
     "migrate:stage6-closeout": "node backend/migrate-stage6-closeout.js",
     "migrate:stage6-closeout:apply": "node backend/migrate-stage6-closeout.js --apply",
     "migrate:workflow-pipeline-sync": "node backend/migrate-workflow-pipeline-sync.js",
@@ -18,21 +19,28 @@
     "migrate:invoice-contractors:apply": "node backend/migrate-invoice-contractors.js --apply",
     "audit:agent-extension-limits": "node backend/audit-agent-extension-limits.js",
     "audit:portal-accounts": "node backend/audit-portal-accounts.js",
+    "migrate:agent-portal": "node backend/migrate-agent-portal.js",
+    "migrate:agent-portal:apply": "node backend/migrate-agent-portal.js --apply",
     "seed:residential-demo": "node backend/seed-residential-demo.js",
     "seed:residential-demo:apply": "node backend/seed-residential-demo.js --apply",
     "postinstall": "cd backend && npm install"
   },
   "dependencies": {
-    "express": "^4.18.2",
-    "mongoose": "^8.0.3",
-    "cors": "^2.8.5",
     "bcryptjs": "^2.4.3",
-    "dotenv": "^16.3.1",
-    "nodemailer": "^6.9.7",
     "compression": "^1.7.4",
-    "express-rate-limit": "^7.5.0"
+    "cors": "^2.8.5",
+    "dotenv": "^16.3.1",
+    "express": "^4.18.2",
+    "express-rate-limit": "^7.5.0",
+    "mongoose": "^8.0.3",
+    "nodemailer": "10.6.1"
   },
   "devDependencies": {
+    "@playwright/test": "^1.57.0",
     "nodemon": "^3.0.2"
+  },
+  "overrides": {
+    "qs": "6.16.1",
+    "minimatch": "11.0.1"
   }
 }

@@ -8,4 +8,10 @@ function agentPortalEnabled() {
   return enabled('AGENT_PORTAL_ENABLED', { productionDefault: false, nonProductionDefault: true });
 }
 
-module.exports = { agentPortalEnabled, enabled };
+function agentPilotAllows(user) {
+  const configured = String(process.env.AGENT_PORTAL_PILOT_EMAILS || '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
+  if (!configured.length) return true;
+  return configured.includes(String(user?.email || '').trim().toLowerCase());
+}
+
+module.exports = { agentPilotAllows, agentPortalEnabled, enabled };

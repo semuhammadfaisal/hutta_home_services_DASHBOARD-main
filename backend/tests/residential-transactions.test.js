@@ -60,6 +60,7 @@ test('contractor identity comes from Vendor records and private pricing never re
   assert.equal(estimate.contractor.name, 'Verified Legal Name');
   assert.equal(estimate.contractor.rocNumber, 'ROC-9988');
   assert.doesNotMatch(JSON.stringify(estimate), /Typed Wrong Name|WRONG|vendorCost|markupAmount|internal@example/);
+  assert.deepEqual(estimate.priceBreakdown, [{ label: 'Service scope', amount: 900 }]);
 
   const invoice = serializers.serializeInvoice({ _id: objectId(), orderId, outgoingQuoteId: quote._id, amount: 900 }, {
     _id: objectId(), status: 'completed', amount: 900, vendorPaymentAmount: 500, transactionId: 'safe-display-reference'
@@ -112,6 +113,9 @@ test('estimate, invoice, and receipt PDFs all verify residential ownership befor
   const receiptPdf = route.slice(route.indexOf("router.get('/payments/:paymentId/receipt.pdf'"), route.indexOf('router.use((error'));
   assert.match(estimatePdf, /authorizedQuote\(req, res\)/);
   assert.match(estimatePdf, /Vendor\.findById/);
+  assert.match(estimatePdf, /approval\.pdf/);
+  assert.match(estimatePdf, /CustomerQuoteDecision\.findOne/);
+  assert.match(estimatePdf, /createEstimateApprovalPdf/);
   assert.match(invoicePdf, /Order\.exists\(\{ _id: invoice\.orderId, propertyId: \{ \$in: scope\.propertyIds \} \}\)/);
   assert.match(invoicePdf, /Vendor\.findById/);
   assert.match(receiptPdf, /scope\.membershipByProperty\.has\(String\(payment\.order\.propertyId\)\)/);
@@ -138,10 +142,14 @@ test('transactional portal UI includes estimates, job tracking, completion evide
   const html = read('pages/residential-portal.html');
   const client = read('assets/js/residential-portal.js');
   const css = read('assets/css/residential-portal.css');
-  for (const id of ['estimatesView', 'estimatesPageList', 'invoicesView', 'invoiceList', 'billingView', 'paymentMethodList', 'estimateDialog', 'estimateDecisionForm', 'jobDialog', 'invoiceDialog', 'invoiceDialogBody', 'payInvoiceButton']) {
+  for (const id of ['estimatesView', 'estimatesPageList', 'invoicesView', 'invoiceList', 'billingView', 'paymentMethodList', 'estimateDialog', 'estimateQuestionForm', 'estimateQuestion', 'estimateDecisionForm', 'jobDialog', 'invoiceDialog', 'invoiceDialogBody', 'payInvoiceButton']) {
     assert.match(html, new RegExp(`id="${id}"`), `missing ${id}`);
   }
   assert.match(client, /decideResidentialEstimate/);
+  assert.match(client, /estimate-review-hero/);
+  assert.match(client, /estimate-revision-list/);
+  assert.match(client, /sendResidentialMessage\(state\.currentEstimateOrderId/);
+  assert.match(client, /estimateExpiryCopy/);
   assert.match(client, /trackerMarkup/);
   assert.match(client, /job-progress-card/);
   assert.match(client, /job-request-card/);
@@ -169,6 +177,8 @@ test('transactional portal UI includes estimates, job tracking, completion evide
   assert.match(css, /\.invoice-detail-dialog\[open\]\s*\{[^}]*display:\s*grid/);
   assert.match(css, /\.invoice-detail-dialog:not\(\[open\]\)\s*\{[^}]*display:\s*none/);
   assert.match(css, /\.invoice-amount-hero/);
+  assert.match(css, /\.estimate-review-grid/);
+  assert.match(css, /\.estimate-question-form/);
 });
 
 test('property portfolio exposes an editable, complete property management record', () => {

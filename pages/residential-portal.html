@@ -8,7 +8,7 @@
   <title>My Home | SMPLfix</title>
   <link rel="icon" type="image/png" href="/assets/images/smplfix-icon-192.png">
   <link rel="manifest" href="/manifest.webmanifest">
-    <link rel="stylesheet" href="/assets/css/residential-portal.css?v=20261011-invoice-dialog-display-fix">
+    <link rel="stylesheet" href="/assets/css/residential-portal.css?v=20261123-autopilot-live">
   <link rel="stylesheet" href="/assets/css/residential-form-polish.css?v=20260916-dialog-polish">
   <link rel="stylesheet" href="/assets/css/portal-brand.css?v=20260916-unified-brand">
   <link rel="stylesheet" href="/assets/css/portal-crm-shell.css?v=20260921-crm-shell">
@@ -162,6 +162,26 @@
             </div>
           </div>
 
+          <article class="panel home-action-center" aria-labelledby="homeActionTitle">
+            <div class="panel-heading panel-heading--border">
+              <div><span class="home-section-kicker">Your next steps</span><h2 id="homeActionTitle">What needs your attention</h2><p>Important items across this property, ordered by priority.</p></div>
+              <span class="count-badge" id="homeActionCount">0</span>
+            </div>
+            <div id="homeActionList" class="home-action-list" aria-live="polite"></div>
+          </article>
+
+          <div class="home-grid home-grid--overview home-grid--operations">
+            <article class="panel home-progress-panel" aria-labelledby="homeProgressTitle">
+              <div class="panel-heading panel-heading--border"><div><span class="home-section-kicker">Latest request</span><h2 id="homeProgressTitle">Service progress</h2></div></div>
+              <div id="homeProgressContent" class="home-progress-content" aria-live="polite"></div>
+            </article>
+
+            <article class="panel home-visit-panel" aria-labelledby="homeVisitTitle">
+              <div class="panel-heading panel-heading--border"><div><span class="home-section-kicker">Schedule</span><h2 id="homeVisitTitle">Next appointment</h2></div></div>
+              <div id="homeVisitContent" class="home-visit-content" aria-live="polite"></div>
+            </article>
+          </div>
+
           <div class="home-grid home-grid--overview">
             <article class="panel health-panel" aria-labelledby="healthTitle">
               <div class="panel-heading">
@@ -183,10 +203,22 @@
             </article>
           </div>
 
-          <div class="metric-grid" aria-label="Property overview">
+          <div class="metric-grid metric-grid--dashboard" aria-label="Property overview">
             <article class="metric-card"><span class="metric-icon"><svg aria-hidden="true"><use href="#icon-wrench"/></svg></span><div><small>Active jobs</small><strong id="activeJobCount">0</strong><span id="activeJobCaption">Nothing in progress</span></div></article>
-            <article class="metric-card"><span class="metric-icon"><svg aria-hidden="true"><use href="#icon-calendar"/></svg></span><div><small>Next visit</small><strong id="nextVisitDate">No visit</strong><span id="nextVisitCaption">Nothing scheduled</span></div></article>
+            <article class="metric-card"><span class="metric-icon"><svg aria-hidden="true"><use href="#icon-file"/></svg></span><div><small>Amount due</small><strong id="homeAmountDue">$0.00</strong><span id="homeAmountDueCaption">No open invoices</span></div></article>
+            <article class="metric-card"><span class="metric-icon"><svg aria-hidden="true"><use href="#icon-calendar"/></svg></span><div><small>Maintenance due</small><strong id="homeMaintenanceDue">0</strong><span id="homeMaintenanceCaption">Nothing due soon</span></div></article>
             <article class="metric-card"><span class="metric-icon"><svg aria-hidden="true"><use href="#icon-building"/></svg></span><div><small>Properties</small><strong id="propertyCount">0</strong><span>Connected to your account</span></div></article>
+          </div>
+
+          <div class="home-grid home-grid--insights">
+            <article class="panel home-readiness-panel" aria-labelledby="homeReadinessTitle">
+              <div class="panel-heading panel-heading--border"><div><span class="home-section-kicker">Property readiness</span><h2 id="homeReadinessTitle">Help us serve this home faster</h2></div><span id="homeReadinessBadge" class="status-pill">0% ready</span></div>
+              <div id="homeReadinessContent" class="home-readiness-content"></div>
+            </article>
+            <article class="panel home-maintenance-panel" aria-labelledby="homeMaintenanceTitle">
+              <div class="panel-heading panel-heading--border"><div><span class="home-section-kicker">Preventive care</span><h2 id="homeMaintenanceTitle">Maintenance coming up</h2></div><button class="text-button" type="button" data-route-button="autopilot">Manage Autopilot <svg aria-hidden="true"><use href="#icon-arrow"/></svg></button></div>
+              <div id="homeMaintenanceList" class="home-maintenance-list" aria-live="polite"></div>
+            </article>
           </div>
 
           <div class="home-grid home-grid--feed">
@@ -200,6 +232,11 @@
               <ol id="activityList" class="activity-list" aria-live="polite"></ol>
             </article>
           </div>
+
+          <article class="panel home-completion-panel" id="homeCompletionPanel" aria-labelledby="homeCompletionTitle" hidden>
+            <div class="panel-heading panel-heading--border"><div><span class="home-section-kicker">Recently completed</span><h2 id="homeCompletionTitle">Your latest completed service</h2></div></div>
+            <div id="homeCompletionContent" class="home-completion-content"></div>
+          </article>
 
           <article class="panel book-again-panel" aria-labelledby="bookAgainTitle">
             <div class="panel-heading"><div><h2 id="bookAgainTitle">Book again</h2><p>Repeat a completed service without starting from scratch.</p></div></div>
@@ -217,7 +254,7 @@
           <section id="propertyDetail" class="property-detail" aria-labelledby="propertyDetailTitle" hidden>
             <div class="property-detail-heading">
               <div><h2 id="propertyDetailTitle" tabindex="-1">Property details</h2><p id="propertyDetailAddress"></p></div>
-              <div class="property-detail-actions"><span class="status-pill" id="propertyDetailStatus">Active</span><button class="button" id="editPropertyButton" type="button">Edit property</button></div>
+              <div class="property-detail-actions"><span class="status-pill" id="propertyDetailStatus">Active</span><button class="button button--dark" id="propertyRequestServiceButton" type="button">Request service</button><button class="button" id="editPropertyButton" type="button">Edit property</button></div>
             </div>
             <div class="property-summary-grid">
               <article><small>Open jobs</small><strong id="propertyOpenJobs">0</strong></article>
@@ -226,21 +263,29 @@
               <article><small>Invoices</small><strong id="propertyInvoiceCount">0</strong></article>
               <article><small>Documents</small><strong id="propertyDocumentCount">0</strong></article>
             </div>
-            <div class="property-record-grid">
-                            <article class="panel property-record-panel property-record-panel--wide property-profile-panel"><div class="panel-heading panel-heading--border"><div class="property-profile-heading"><h3>Property details</h3></div></div><div id="propertyCoreDetails" class="property-fact-grid"></div></article>
-              <article class="panel property-record-panel property-record-panel--wide requested-services-panel" aria-labelledby="requestedServicesTitle"><div class="panel-heading panel-heading--border"><div><h3 id="requestedServicesTitle">Requested Services</h3><p>Active and recent service requests with estimate, invoice, and payment progress.</p></div></div><div id="requestedServicesList" class="requested-services-list" aria-live="polite"></div></article>
-              <article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Active &amp; past service requests</h3></div></div><div id="propertyRequestsList" class="property-record-list"></div></article>
-              <article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Open &amp; completed jobs</h3></div></div><div id="propertyJobsList" class="property-record-list"></div></article>
-              <article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Scheduled appointments</h3></div></div><div id="propertyAppointmentsList" class="property-record-list"></div></article>
-              <article class="panel property-record-panel property-record-panel--wide service-history-panel" aria-labelledby="serviceHistoryTitle"><div class="panel-heading panel-heading--border"><div><h3 id="serviceHistoryTitle">Service history</h3></div></div><div id="serviceHistoryList" class="history-list"></div></article>
-              <article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Completion photos</h3></div></div><div id="propertyCompletionPhotos" class="property-photo-grid"></div></article>
-              <article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Service notes</h3></div></div><div id="propertyServiceNotes" class="property-record-list"></div></article>
-              <article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Invoices &amp; receipts</h3></div></div><div id="propertyInvoicesList" class="property-record-list"></div></article>
-              <article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Property documents</h3></div><button class="text-button" type="button" data-property-route="passport">Manage</button></div><div id="propertyDocumentsList" class="property-record-list"></div></article>
-              <article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Maintenance calendar</h3></div><button class="text-button" type="button" data-property-route="autopilot">Manage</button></div><div id="propertyMaintenanceList" class="property-record-list"></div></article>
-              <article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Utility readings</h3></div><button class="text-button" type="button" data-property-route="utilities">Manage</button></div><div id="propertyUtilitiesList" class="property-record-list"></div></article>
-              <article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Autopilot settings</h3></div><button class="text-button" type="button" data-property-route="autopilot">Edit</button></div><div id="propertyAutopilotSummary" class="property-record-list"></div></article>
+            <nav class="property-tabs" aria-label="Property record sections" role="tablist">
+              <button type="button" role="tab" aria-selected="true" data-property-tab="overview">Overview</button><button type="button" role="tab" aria-selected="false" data-property-tab="services">Services</button><button type="button" role="tab" aria-selected="false" data-property-tab="systems">Systems &amp; warranties</button><button type="button" role="tab" aria-selected="false" data-property-tab="maintenance">Maintenance</button><button type="button" role="tab" aria-selected="false" data-property-tab="documents">Documents</button><button type="button" role="tab" aria-selected="false" data-property-tab="utilities">Utilities</button><button type="button" role="tab" aria-selected="false" data-property-tab="financial">Financial</button><button type="button" role="tab" aria-selected="false" data-property-tab="access">Access &amp; safety</button><button type="button" role="tab" aria-selected="false" data-property-tab="activity">Activity</button>
+            </nav>
+            <div class="property-tab-panel" data-property-panel="overview" role="tabpanel">
+              <div class="property-health-overview" id="propertyHealthOverview"></div>
+              <article class="panel property-record-panel property-record-panel--wide property-profile-panel"><div class="panel-heading panel-heading--border"><div class="property-profile-heading"><h3>Property details</h3><p>Core information used for planning and service.</p></div></div><div id="propertyCoreDetails" class="property-fact-grid"></div></article>
             </div>
+            <div class="property-tab-panel" data-property-panel="services" role="tabpanel" hidden><div class="property-record-grid">
+              <article class="panel property-record-panel property-record-panel--wide requested-services-panel" aria-labelledby="requestedServicesTitle"><div class="panel-heading panel-heading--border"><div><h3 id="requestedServicesTitle">Requested Services</h3><p>Active and recent service requests with estimate, invoice, and payment progress.</p></div></div><div id="requestedServicesList" class="requested-services-list" aria-live="polite"></div></article>
+              <article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Active &amp; past requests</h3></div></div><div id="propertyRequestsList" class="property-record-list"></div></article><article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Open &amp; completed jobs</h3></div></div><div id="propertyJobsList" class="property-record-list"></div></article><article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Scheduled appointments</h3></div></div><div id="propertyAppointmentsList" class="property-record-list"></div></article><article class="panel property-record-panel property-record-panel--wide service-history-panel" aria-labelledby="serviceHistoryTitle"><div class="panel-heading panel-heading--border"><div><h3 id="serviceHistoryTitle">Service history</h3></div></div><div id="serviceHistoryList" class="history-list"></div></article><article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Completion photos</h3></div></div><div id="propertyCompletionPhotos" class="property-photo-grid"></div></article><article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Service notes</h3></div></div><div id="propertyServiceNotes" class="property-record-list"></div></article>
+            </div></div>
+            <div class="property-tab-panel" data-property-panel="systems" role="tabpanel" hidden><div class="property-record-grid">
+              <form id="homeSystemForm" class="panel property-record-panel property-workspace-form"><div class="panel-heading panel-heading--border"><div><h3>Add a home system</h3><p>Track equipment details for faster diagnosis and maintenance.</p></div></div><div class="property-workspace-form-body"><div class="form-grid"><label class="field"><span>System type</span><select name="type" required><option value="">Select type</option><option>HVAC</option><option>Water heater</option><option>Electrical</option><option>Plumbing</option><option>Roof</option><option>Pool</option><option>Solar</option><option>Appliance</option><option>Security</option><option>Other</option></select></label><label class="field"><span>Name</span><input name="name" maxlength="160" required placeholder="Upstairs AC unit"></label><label class="field"><span>Location</span><input name="location" maxlength="160"></label><label class="field"><span>Manufacturer</span><input name="manufacturer" maxlength="160"></label><label class="field"><span>Model</span><input name="model" maxlength="160"></label><label class="field"><span>Serial number</span><input name="serialNumber" maxlength="200"></label><label class="field"><span>Installed</span><input name="installedAt" type="date"></label><label class="field"><span>Expected life (years)</span><input name="expectedLifeYears" type="number" min="1" max="100"></label></div><label class="field"><span>Notes</span><textarea name="notes" maxlength="2000" rows="3"></textarea></label><button class="button button--dark" type="submit">Add system</button></div></form>
+              <article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Systems &amp; appliances</h3></div></div><div id="homeSystemsList" class="property-record-list"></div></article>
+              <form id="warrantyForm" class="panel property-record-panel property-workspace-form"><div class="panel-heading panel-heading--border"><div><h3>Add a warranty</h3><p>Track coverage and expiration dates.</p></div></div><div class="property-workspace-form-body"><label class="field"><span>Related system</span><select name="systemId" id="warrantySystem"><option value="">General property warranty</option></select></label><div class="form-grid"><label class="field"><span>Warranty title</span><input name="title" maxlength="160" required></label><label class="field"><span>Provider</span><input name="provider" maxlength="160"></label><label class="field"><span>Starts</span><input name="startsAt" type="date"></label><label class="field"><span>Expires</span><input name="expiresAt" type="date"></label></div><label class="field"><span>Coverage</span><textarea name="coverage" maxlength="1000" rows="3"></textarea></label><button class="button button--dark" type="submit">Add warranty</button></div></form>
+              <article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Warranty center</h3></div></div><div id="propertyWarrantiesList" class="property-record-list"></div></article>
+            </div></div>
+            <div class="property-tab-panel" data-property-panel="maintenance" role="tabpanel" hidden><div class="property-record-grid"><article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Maintenance calendar</h3></div><button class="text-button" type="button" data-property-route="autopilot">Manage</button></div><div id="propertyMaintenanceList" class="property-record-list"></div></article><article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Autopilot settings</h3></div><button class="text-button" type="button" data-property-route="autopilot">Edit</button></div><div id="propertyAutopilotSummary" class="property-record-list"></div></article></div></div>
+            <div class="property-tab-panel" data-property-panel="documents" role="tabpanel" hidden><article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Property documents</h3></div><button class="text-button" type="button" data-property-route="passport">Manage Passport</button></div><div id="propertyDocumentsList" class="property-record-list"></div></article></div>
+            <div class="property-tab-panel" data-property-panel="utilities" role="tabpanel" hidden><article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Utility readings</h3></div><button class="text-button" type="button" data-property-route="utilities">Manage tracker</button></div><div id="propertyUtilitiesList" class="property-record-list"></div></article></div>
+            <div class="property-tab-panel" data-property-panel="financial" role="tabpanel" hidden><article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Invoices &amp; receipts</h3></div><button class="text-button" type="button" data-property-route="invoices">View all</button></div><div id="propertyInvoicesList" class="property-record-list"></div></article></div>
+            <div class="property-tab-panel" data-property-panel="access" role="tabpanel" hidden><form id="propertyAccessForm" class="panel property-access-form"><div class="panel-heading panel-heading--border"><div><h3>Access, arrival &amp; safety</h3><p>Private instructions shared only with authorized people when needed for service.</p></div><span class="status-pill">Private</span></div><div class="property-workspace-form-body"><div class="form-grid"><label class="field"><span>Occupancy</span><select name="occupancyStatus"><option value="">Not specified</option><option value="owner_occupied">Owner occupied</option><option value="tenant_occupied">Tenant occupied</option><option value="vacant">Vacant</option><option value="seasonal">Seasonal</option></select></label><label class="field"><span>Preferred entrance</span><input name="preferredEntrance" maxlength="300"></label><label class="field"><span>Gate instructions</span><input name="gateInstructions" maxlength="500"></label><label class="field"><span>Lockbox instructions</span><input name="lockboxInstructions" maxlength="500"></label><label class="field"><span>Parking instructions</span><input name="parkingInstructions" maxlength="500"></label><label class="field"><span>Alarm instructions</span><input name="alarmInstructions" maxlength="500"></label><label class="field"><span>Pet information</span><input name="petInformation" maxlength="500"></label><label class="field"><span>Emergency contact name</span><input name="emergencyContactName" maxlength="160"></label><label class="field"><span>Emergency contact phone</span><input name="emergencyContactPhone" maxlength="60"></label><label class="field"><span>Water shutoff location</span><input name="waterShutoffLocation" maxlength="500"></label><label class="field"><span>Electrical panel location</span><input name="electricalPanelLocation" maxlength="500"></label><label class="field"><span>Gas shutoff location</span><input name="gasShutoffLocation" maxlength="500"></label></div><label class="check-label"><input name="someoneUsuallyHome" type="checkbox"><span>Someone is usually home during service hours</span></label><label class="field"><span>Accessibility or arrival notes</span><textarea name="accessibilityNotes" maxlength="1000" rows="3"></textarea></label><button class="button button--dark" type="submit">Save access information</button></div></form></div>
+            <div class="property-tab-panel" data-property-panel="activity" role="tabpanel" hidden><article class="panel property-record-panel"><div class="panel-heading panel-heading--border"><div><h3>Property activity</h3><p>Recent changes and service events for this address.</p></div></div><ol id="propertyActivityList" class="activity-list"></ol></article></div>
           </section>
         </section>
 
@@ -267,6 +312,7 @@
         <section id="autopilotView" class="portal-view autopilot-view" data-view="autopilot" aria-labelledby="autopilotTitle" hidden>
           <div class="section-heading autopilot-page-heading"><div><span class="page-kicker">Preventive home care</span><h1 id="autopilotTitle">Autopilot service requests</h1><p>Tell SMPLfix which recurring services you want handled and how often you need them.</p></div><span class="autopilot-status-pill" id="autopilotStatusPill"><span aria-hidden="true"></span> Requests paused</span></div>
           <div class="autopilot-summary" aria-label="Autopilot service summary"><article><span><svg aria-hidden="true"><use href="#icon-spark"/></svg></span><div><small>Request status</small><strong id="autopilotSummaryStatus">Paused</strong><p>Your recurring service requests</p></div></article><article><span><svg aria-hidden="true"><use href="#icon-wrench"/></svg></span><div><small>Requested services</small><strong id="autopilotSummaryServices">0 of 5</strong><p>Sent to the SMPLfix team</p></div></article><article><span><svg aria-hidden="true"><use href="#icon-calendar"/></svg></span><div><small>Next service</small><strong id="autopilotSummaryNext">Not scheduled</strong><p>Earliest requested service</p></div></article><article><span><svg aria-hidden="true"><use href="#icon-check"/></svg></span><div><small>Auto-approval</small><strong id="autopilotSummaryApproval">Off</strong><p id="autopilotSummaryApprovalMeta">You approve each estimate</p></div></article></div>
+          <article class="panel autopilot-attention-panel" aria-labelledby="autopilotAttentionTitle"><header><div><span class="page-kicker">Live service queue</span><h2 id="autopilotAttentionTitle">What needs your attention</h2><p>Estimates, scheduled visits, due maintenance, and active requests update automatically.</p></div><span id="autopilotLiveStatus" class="autopilot-live-status"><span></span> Live</span></header><div id="autopilotAttentionList" class="autopilot-attention-list" aria-live="polite"></div></article>
           <div class="autopilot-workspace">
             <form id="autopilotForm" class="panel autopilot-plan-card">
               <header class="autopilot-card-header"><span class="autopilot-card-icon"><svg aria-hidden="true"><use href="#icon-spark"/></svg></span><div><span class="autopilot-card-kicker">Your recurring requests</span><h2>Choose services</h2><p>Select the work you want SMPLfix to arrange and how often you need it.</p></div><label class="autopilot-master-switch"><input id="autopilotEnabled" type="checkbox"><span aria-hidden="true"></span><strong>Requests active</strong></label></header>
@@ -492,9 +538,10 @@
     </form>
   </dialog>
 
-  <dialog class="portal-dialog transaction-dialog" id="estimateDialog" aria-labelledby="estimateDialogTitle">
+  <dialog class="portal-dialog transaction-dialog estimate-review-dialog" id="estimateDialog" aria-labelledby="estimateDialogTitle">
     <div class="dialog-header"><div><h2 id="estimateDialogTitle">Estimate</h2><p id="estimateDialogReference"></p></div><button class="icon-button dialog-close" type="button" data-close-dialog="estimateDialog" aria-label="Close estimate"><svg aria-hidden="true"><use href="#icon-close"/></svg></button></div>
     <div class="dialog-body" id="estimateDialogBody"></div>
+    <form id="estimateQuestionForm" class="estimate-question-form"><label class="field"><span>Ask about this estimate</span><textarea id="estimateQuestion" name="question" rows="2" minlength="3" maxlength="2000" placeholder="Ask about the scope, price, materials, timing, or warranty…" required></textarea></label><button class="button" type="submit">Send question</button></form>
     <form id="estimateDecisionForm" class="decision-form">
       <div class="dialog-body decision-fields">
         <input type="hidden" id="estimateDecisionAction" name="action">
@@ -532,8 +579,8 @@
   <div class="toast" id="portalToast" role="status" aria-live="polite" hidden></div>
   <div id="routeStatus" class="visually-hidden" role="status" aria-live="polite"></div>
 
-  <script src="/assets/js/api-service.js?v=20261011-invoice-checkout"></script>
-  <script src="/assets/js/residential-portal.js?v=20261011-invoice-dialog-close-fix"></script>
-  <script src="/assets/js/residential-features.js?v=20261010-autopilot-confirm-work"></script>
+  <script src="/assets/js/api-service.js?v=20261123-autopilot-live"></script>
+  <script src="/assets/js/residential-portal.js?v=20261123-estimate-workspace"></script>
+  <script src="/assets/js/residential-features.js?v=20261123-autopilot-live"></script>
 </body>
 </html>

@@ -12,7 +12,7 @@ const checkRole = require('./middleware/rbac');
 const { resolveSession } = require('./utils/authSessions');
 const { MAX_BODY_BYTES } = require('./utils/websiteIntake');
 const { startIntakeEmailWorker, stopIntakeEmailWorker } = require('./utils/intakeEmailWorker');
-const { agentPortalEnabled } = require('./utils/featureFlags');
+const { agentPilotAllows, agentPortalEnabled } = require('./utils/featureFlags');
 const { createAgentNotificationWorker } = require('./utils/agentNotifications');
 
 // Set default timezone to Arizona Time (MST / GMT-7, no DST)
@@ -260,6 +260,7 @@ async function serveAgentPortal(req, res, next) {
     if (resolved.user.role !== 'real_estate_agent') {
       return res.status(403).type('text/plain').send('This page is available to real estate agents only.');
     }
+    if (!agentPilotAllows(resolved.user)) return res.status(403).type('text/plain').send('This account is not included in the current agent portal pilot.');
     res.set({
       'Cache-Control': 'private, no-store, max-age=0',
       Pragma: 'no-cache',
@@ -383,10 +384,14 @@ app.use((err, req, res, next) => {
 
 // Connect to MongoDB THEN start server
 const { createCommercialReportWorker } = require('./utils/commercialReportWorker');
+const { createResidentialAutopilotWorker } = require('./utils/residentialAutopilotWorker');
 const commercialReportWorker = createCommercialReportWorker({ run: () => require('./run-commercial-report-scheduler').run(), connected: () => mongoose.connection.readyState === 1 });
+const residentialAutopilotWorker = createResidentialAutopilotWorker({ run: () => require('./run-residential-autopilot-scheduler').run(), connected: () => mongoose.connection.readyState === 1 });
 const agentNotificationWorker = createAgentNotificationWorker({ connected: () => mongoose.connection.readyState === 1 });
 process.once('SIGTERM', () => commercialReportWorker.stop());
 process.once('SIGINT', () => commercialReportWorker.stop());
+process.once('SIGTERM', () => residentialAutopilotWorker.stop());
+process.once('SIGINT', () => residentialAutopilotWorker.stop());
 process.once('SIGTERM', () => agentNotificationWorker.stop());
 process.once('SIGINT', () => agentNotificationWorker.stop());
 async function startServer() {
@@ -405,6 +410,7 @@ async function startServer() {
       console.log(' Health check: http://localhost:' + PORT + '/api/health');
       startIntakeEmailWorker();
       if (process.env.COMMERCIAL_REPORT_SCHEDULER_ENABLED !== 'false') commercialReportWorker.start();
+      if (process.env.RESIDENTIAL_AUTOPILOT_SCHEDULER_ENABLED !== 'false') residentialAutopilotWorker.start();
       if (process.env.AGENT_NOTIFICATION_WORKER_ENABLED !== 'false') agentNotificationWorker.start();
     });
   } catch (error) {
