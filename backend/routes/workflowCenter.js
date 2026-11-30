@@ -101,6 +101,15 @@ function summary(order, failedEmailOrderIds = new Set(), complianceOrderIds = ne
   const employee = order.employee && typeof order.employee === 'object'
     ? { id: order.employee._id, name: order.employee.name, avatar: order.employee.avatar || '' }
     : null;
+  const waitingStatuses = new Set(['quote_collection', 'quote_sent', 'schedule_pending_vendor', 'awaiting_customer_closeout']);
+  const urgentStatuses = new Set(['quote_changes_requested', 'schedule_changes_requested', 'closeout_issue_reported']);
+  const urgency = context.overdueReason || urgentStatuses.has(order.workflowStatus)
+    ? 'overdue'
+    : waitingStatuses.has(order.workflowStatus)
+      ? 'waiting'
+      : order.workflowStatus === 'request_received'
+        ? 'new'
+        : 'on-track';
   return {
     _id: order._id,
     orderId: order.orderId,
@@ -117,6 +126,7 @@ function summary(order, failedEmailOrderIds = new Set(), complianceOrderIds = ne
     category: categories[0] || 'blocked',
     primaryReason: reasons[0] || attentionLabel[order.workflowStatus] || 'Review workflow item',
     nextAction: nextActionFor(order),
+    urgency,
     reasons,
     actionRequired: reasons.length > 0
   };
@@ -230,6 +240,20 @@ router.get('/requests', allowedRoles, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.post('/requests/:orderId/accept', allowedRoles, async (req, res, next) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.orderId)) return res.status(400).json({ message: 'Invalid Order ID' });
+    const inbox = workspaceFilter({ query: { workspace: 'service-requests' } });
+    let order = await Order.findOne({ _id: req.params.orderId, ...inbox });
+    if (!order) {
+      order = await Order.findOne({ _id: req.params.orderId, workflowStatus: 'request_received' });
+    }
+    if (!order) return res.status(404).json({ message: 'Service request not found or already accepted' });
+    const sync = await synchronizeWorkflowOrder(order, 'quote_collection', { stageSource: 'workflow' });
+    res.json({ message: 'Service request accepted into Workflow Center', order: summary(order), sync });
+  } catch (error) { next(error); }
+});
+
 router.get('/overview', allowedRoles, async (req, res, next) => {
   try {
     const workflowStatuses = Object.keys(stageByStatus);
@@ -312,12 +336,16 @@ router.get('/overview', allowedRoles, async (req, res, next) => {
       ), 0)
     }));
     const recentOrders = await Order.find(baseWorkflowCondition)
-      .select('orderId requestReference customer service vendor workflowStatus updatedAt')
+      .select('orderId requestReference customer service vendor employee priority workflowStatus createdAt updatedAt')
       .populate('vendor', 'name')
+      .populate('employee', 'name avatar')
       .sort({ updatedAt: -1 })
-      .limit(12)
+      .limit(240)
       .lean();
-    const recent = recentOrders.map(order => summary(order, failedEmailOrderIds, complianceOrderIds));
+    const board = recentOrders.map(order => summary(order, failedEmailOrderIds, complianceOrderIds, {
+      overdueReason: overdueReasons.get(String(order._id))
+    }));
+    const recent = board.slice(0, 12);
     const fullyClosed = await Order.countDocuments({
       ...workspace,
       workflowStatus: 'completed',
@@ -341,6 +369,7 @@ router.get('/overview', allowedRoles, async (req, res, next) => {
       attentionCounts: { all: allAttentionCount, overdue: overdueCount, blocked: blockedCount, unassigned: unassignedCount },
       actionRequiredTotal: allAttentionCount,
       attention,
+      board,
       recent,
       recentActivity,
       refreshedAt: new Date().toISOString()
@@ -382,6 +411,39 @@ router.get('/orders/:orderId/journey', allowedRoles, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+const stageMoveTargets = Object.freeze({
+  1: 'request_received',
+  2: 'quote_collection',
+  3: 'outgoing_quote_draft',
+  4: 'quote_sent',
+  5: 'customer_approved',
+  6: 'scheduled'
+});
+
+function validateStageMove(order, stage) {
+  if (stage >= 3 && !order.selectedIncomingQuoteId) return 'Select a vendor quote before moving this order to Customer Quote.';
+  if (stage >= 4 && !order.currentOutgoingQuoteId) return 'Create a customer quote before moving this order to Approval.';
+  if (stage >= 5 && !order.approvedOutgoingQuoteId) return 'The customer must approve the quote before this order can be scheduled.';
+  if (stage >= 6 && (!order.currentJobScheduleId || !order.scheduledStart)) return 'Confirm a vendor schedule before moving this order to Closeout.';
+  return '';
+}
+
+router.post('/orders/:orderId/move', allowedRoles, async (req, res, next) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.orderId)) return res.status(400).json({ message: 'Invalid Order ID' });
+    const stage = Number(req.body?.stage);
+    const targetStatus = stageMoveTargets[stage];
+    if (!targetStatus) return res.status(400).json({ message: 'Choose a valid workflow stage' });
+    const order = await Order.findById(req.params.orderId);
+    if (!order || !order.workflowStatus) return res.status(404).json({ message: 'Workflow order not found' });
+    if (stageFor(order) === stage) return res.json({ message: 'Order is already in this workflow stage', order: summary(order) });
+    const blocker = validateStageMove(order, stage);
+    if (blocker) return res.status(409).json({ message: blocker });
+    const sync = await synchronizeWorkflowOrder(order, targetStatus, { stageSource: 'workflow-manual' });
+    res.json({ message: `Order moved to stage ${stage}`, order: summary(order), sync });
+  } catch (error) { next(error); }
+});
+
 router.post('/reconcile/:orderId', adminOnly, async (req, res, next) => {
   if (!mongoose.Types.ObjectId.isValid(req.params.orderId)) return res.status(400).json({ message: 'Invalid Order ID' });
   const session = await mongoose.startSession();
@@ -402,4 +464,4 @@ router.post('/reconcile/:orderId', adminOnly, async (req, res, next) => {
 });
 
 module.exports = router;
-module.exports.__test = { stageByStatus, stageFor, summary, phoenixWeekBounds, activityLabel, nextActionFor };
+module.exports.__test = { stageByStatus, stageFor, summary, phoenixWeekBounds, activityLabel, nextActionFor, validateStageMove };

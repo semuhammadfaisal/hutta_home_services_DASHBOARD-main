@@ -1,5 +1,5 @@
 /* eslint-disable no-restricted-globals */
-const CACHE_NAME = 'smplfix-static-v2';
+const CACHE_NAME = 'smplfix-static-v3';
 const LEGACY_CACHE_PREFIX = 'hutta-static-';
 
 self.addEventListener('install', (event) => {
@@ -27,21 +27,30 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (!['http:', 'https:'].includes(url.protocol)) return;
   if (url.pathname.startsWith('/api/')) return;
+  if (url.pathname.endsWith('/sw.js')) return;
 
   const ext = url.pathname.split('.').pop() || '';
   const cacheable = ['css', 'js', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'woff2', 'woff', 'ico'].includes(ext);
   if (!cacheable) return;
 
+  // Stale-While-Revalidate for static assets: instant response from cache + background refresh
   event.respondWith(
-    caches.open(CACHE_NAME).then((cache) =>
-      fetch(req)
+    caches.open(CACHE_NAME).then(async (cache) => {
+      const cached = await cache.match(req);
+      const networkPromise = fetch(req)
         .then((res) => {
           if (res && res.ok && ['http:', 'https:'].includes(new URL(req.url).protocol)) {
             cache.put(req, res.clone()).catch(() => {});
           }
           return res;
         })
-        .catch(() => cache.match(req))
-    )
+        .catch(() => null);
+
+      if (cached) {
+        return cached;
+      }
+      const fresh = await networkPromise;
+      return fresh || (await cache.match(req));
+    })
   );
 });

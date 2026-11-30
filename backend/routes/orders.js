@@ -5,6 +5,7 @@ const Customer = require('../models/Customer');
 const Notification = require('../models/Notification');
 const PropertyMembership = require('../models/PropertyMembership');
 const ResidentialMessage = require('../models/ResidentialMessage');
+const RealEstateTransaction = require('../models/RealEstateTransaction');
 const Vendor = require('../models/Vendor');
 const authenticateToken = require('../middleware/auth');
 const checkRole = require('../middleware/rbac');
@@ -18,6 +19,7 @@ const { retainEntityAttachments } = require('../utils/attachmentRetention');
 const { saveWithPersistentAttachmentMetadata } = require('../utils/attachmentMetadata');
 const SecurityAuditEvent = require('../models/SecurityAuditEvent');
 const { complianceChecklist } = require('../utils/vendorCompliance');
+const { publishPortalEvent } = require('../utils/portalIntegration');
 const router = express.Router();
 
 const STATS_CACHE_KEY = 'orders:stats:v2';
@@ -26,6 +28,14 @@ const STATS_TTL_MS = parseInt(process.env.ORDERS_STATS_CACHE_MS || '60000', 10);
 function invalidateOrderStatsCache() {
   memCache.del(STATS_CACHE_KEY);
   invalidateDashboardStatsCache();
+}
+
+async function publishCrmOrderUpdate(req, order, eventType, title, message, payload, dedupeKey) {
+  const transactionId = order.transactionId || order.residentialRequest?.transactionId;
+  const transaction = transactionId ? await RealEstateTransaction.findById(transactionId).select('agentUserId').lean() : null;
+  const owners = await PropertyMembership.find({ customerId: order.customerId, propertyId: order.propertyId, relationship: 'owner', status: 'active' }).select('userId').lean();
+  const recipients = [...new Set([...owners.map(item => String(item.userId)), ...(transaction?.agentUserId ? [String(transaction.agentUserId)] : [])])];
+  await Promise.all([publishPortalEvent({ eventType, sourcePortal: 'crm', targetPortals: ['agent', 'residential', 'vendor'], transactionId, orderId: order._id, customerId: order.customerId, propertyId: order.propertyId, actorUserId: req.user.userId, dedupeKey, payload }), ...recipients.map(userId => Notification.create({ userId, title, message, type: 'order', priority: 'medium', actionUrl: transaction?.agentUserId && userId === String(transaction.agentUserId) ? '#requests' : '#home', metadata: { transactionId, orderId: order._id } }))]);
 }
 
 function parseMdtDateInput(value) {
@@ -189,21 +199,40 @@ router.get('/', authenticateToken, async (req, res) => {
     const noBidStages = await Stage.find({ isNoBid: true }).select('_id').lean();
     const noBidStageObjectIds = noBidStages.map(s => s._id);
 
-    const [noBidRecordsForOrders, orders] = await Promise.all([
-      PipelineRecord.find({ stageId: { $in: noBidStageObjectIds } })
-        .select('orderId')
-        .lean(),
-      Order.find()
+    const noBidRecords = noBidStageObjectIds.length
+      ? await PipelineRecord.find({ stageId: { $in: noBidStageObjectIds } }).select('_id orderId').lean()
+      : [];
+
+    const excludedByPipelineOrderId = new Set(
+      noBidRecords.map(r => r.orderId && r.orderId.toString()).filter(Boolean)
+    );
+    const excludedPipelineRecordIds = new Set(
+      noBidRecords.map(r => r._id && r._id.toString()).filter(Boolean)
+    );
+
+    const filter = {};
+    if (excludedByPipelineOrderId.size) {
+      filter._id = { $nin: [...excludedByPipelineOrderId] };
+    }
+    if (excludedPipelineRecordIds.size) {
+      filter.pipelineRecordId = { $nin: [...excludedPipelineRecordIds] };
+    }
+
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(10000, Math.max(1, parseInt(req.query.limit, 10) || 5000));
+    const skip = (page - 1) * limit;
+
+    const [total, orders] = await Promise.all([
+      Order.countDocuments(filter),
+      Order.find(filter)
         .populate('vendor', 'name category')
         .populate('vendorAssignments.vendor', 'name category isActive')
         .populate('employee', 'name')
         .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
         .lean()
     ]);
-
-    const excludedByPipelineOrderId = new Set(
-      noBidRecordsForOrders.map(r => r.orderId && r.orderId.toString()).filter(Boolean)
-    );
 
     const orderObjectIds = orders.map(o => o._id).filter(Boolean);
     const pipelineRecordIds = [...new Set(
@@ -248,35 +277,22 @@ router.get('/', authenticateToken, async (req, res) => {
       : [];
     const stageById = new Map(stagesForRecords.map(s => [s._id.toString(), s]));
 
-    const visibleOrders = [];
-
     for (const order of orders) {
       const oid = order._id.toString();
-      if (excludedByPipelineOrderId.has(oid)) continue;
-
       const rec = recordByOrderId.get(oid) || (order.pipelineRecordId
         ? recordById.get(order.pipelineRecordId.toString())
         : null);
       if (rec && rec.stageId) {
         const st = stageById.get(rec.stageId.toString());
-        if (st && st.isNoBid) continue;
-        if (st) {
+        if (st && !st.isNoBid) {
           order.pipelineStage = st.name;
           order.pipelineRecordId = rec._id;
         }
       }
-
-      visibleOrders.push(order);
     }
 
-    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
-    const limit = Math.min(10000, Math.max(1, parseInt(req.query.limit, 10) || 5000));
-    const total = visibleOrders.length;
-    const skip = (page - 1) * limit;
-    const data = visibleOrders.slice(skip, skip + limit);
-
     res.json({
-      data,
+      data: orders,
       pagination: {
         page,
         limit,
@@ -386,7 +402,7 @@ router.post('/:id/vendor-assignments', authenticateToken, checkRole(['admin', 'm
     order.vendorAssignments.push(payload);
     await order.save();
     const assignment = order.vendorAssignments[order.vendorAssignments.length - 1];
-    await SecurityAuditEvent.create({ action: 'order_vendor_assignment_created', userId: req.user.userId, userEmail: req.user.email, entityType: 'VendorAssignment', entityId: String(assignment._id), metadata: { orderId: order._id, vendorId: vendor._id, billingLane: assignment.billingLane }, ipAddress: req.ip, userAgent: req.get('user-agent') });
+    await Promise.all([SecurityAuditEvent.create({ action: 'order_vendor_assignment_created', userId: req.user.userId, userEmail: req.user.email, entityType: 'VendorAssignment', entityId: String(assignment._id), metadata: { orderId: order._id, vendorId: vendor._id, billingLane: assignment.billingLane }, ipAddress: req.ip, userAgent: req.get('user-agent') }), publishCrmOrderUpdate(req, order, 'vendor_assignment_created', 'Service professional assigned', `${vendor.name || vendor.companyName || 'A service professional'} was assigned to ${order.orderId}.`, { assignmentId: String(assignment._id), vendorId: String(vendor._id), status: assignment.status, service: assignment.service }, `vendor-assignment-created:${assignment._id}`)]);
     invalidateOrderStatsCache();
     res.status(201).json({ vendorAssignments: await populatedVendorAssignments(order._id) });
   } catch (error) {
@@ -410,7 +426,7 @@ router.patch('/:id/vendor-assignments/:assignmentId', authenticateToken, checkRo
     }
     Object.assign(assignment, payload);
     await order.save();
-    await SecurityAuditEvent.create({ action: 'order_vendor_assignment_updated', userId: req.user.userId, userEmail: req.user.email, entityType: 'VendorAssignment', entityId: String(assignment._id), metadata: { orderId: order._id, vendorId: assignment.vendor, status: assignment.status, billingLane: assignment.billingLane }, ipAddress: req.ip, userAgent: req.get('user-agent') });
+    await Promise.all([SecurityAuditEvent.create({ action: 'order_vendor_assignment_updated', userId: req.user.userId, userEmail: req.user.email, entityType: 'VendorAssignment', entityId: String(assignment._id), metadata: { orderId: order._id, vendorId: assignment.vendor, status: assignment.status, billingLane: assignment.billingLane }, ipAddress: req.ip, userAgent: req.get('user-agent') }), publishCrmOrderUpdate(req, order, 'vendor_assignment_updated', 'Service assignment updated', `The service assignment for ${order.orderId} was updated.`, { assignmentId: String(assignment._id), vendorId: String(assignment.vendor), status: assignment.status, service: assignment.service }, `vendor-assignment-updated:${assignment._id}:${order.updatedAt?.getTime?.() || Date.now()}`)]);
     invalidateOrderStatsCache();
     res.json({ vendorAssignments: await populatedVendorAssignments(order._id) });
   } catch (error) {
@@ -427,7 +443,7 @@ router.delete('/:id/vendor-assignments/:assignmentId', authenticateToken, checkR
     const removedVendorId = assignment.vendor;
     assignment.deleteOne();
     await order.save();
-    await SecurityAuditEvent.create({ action: 'order_vendor_assignment_removed', userId: req.user.userId, userEmail: req.user.email, entityType: 'VendorAssignment', entityId: String(req.params.assignmentId), metadata: { orderId: order._id, vendorId: removedVendorId }, ipAddress: req.ip, userAgent: req.get('user-agent') });
+    await Promise.all([SecurityAuditEvent.create({ action: 'order_vendor_assignment_removed', userId: req.user.userId, userEmail: req.user.email, entityType: 'VendorAssignment', entityId: String(req.params.assignmentId), metadata: { orderId: order._id, vendorId: removedVendorId }, ipAddress: req.ip, userAgent: req.get('user-agent') }), publishCrmOrderUpdate(req, order, 'vendor_assignment_removed', 'Service assignment changed', `A service assignment was removed from ${order.orderId}.`, { assignmentId: String(req.params.assignmentId), vendorId: String(removedVendorId), status: 'removed' }, `vendor-assignment-removed:${req.params.assignmentId}`)]);
     invalidateOrderStatsCache();
     res.json({ vendorAssignments: await populatedVendorAssignments(order._id) });
   } catch (error) {

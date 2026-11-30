@@ -161,3 +161,15 @@ test('CSRF comparisons trust the canonical app origin and reject unconfigured or
   assert.equal(auth.isSameOrigin(request(CANONICAL_PUBLIC_APP_URL, 'http', 'internal-render-host')), true);
   assert.equal(auth.isSameOrigin(request('https://evil.example.com')), false);
 });
+
+test('phase 1 performance: in-memory session cache and server optimizations are in place', () => {
+  const authSessions = require('../utils/authSessions');
+  assert.equal(typeof authSessions.clearSessionCache, 'function');
+  assert.equal(typeof authSessions.clearUserSessionCache, 'function');
+
+  const server = read('backend/server.js');
+  assert.match(server, /MONGODB_MAX_POOL_SIZE \|\| '30'/);
+  assert.match(server, /ensureCoreIndexes\(\)/);
+  assert.match(server, /Cache-Control', 'public, max-age=86400, stale-while-revalidate=3600'/);
+  assert.match(server, /'Cache-Control': 'no-cache, no-store, must-revalidate'/);
+});

@@ -12,5 +12,7 @@ const securityAuditEventSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 securityAuditEventSchema.index({ entityType: 1, entityId: 1, createdAt: -1 });
+securityAuditEventSchema.index({ action: 1, createdAt: -1 });
+securityAuditEventSchema.index({ userId: 1, createdAt: -1 });
 
 module.exports = mongoose.model('SecurityAuditEvent', securityAuditEventSchema);

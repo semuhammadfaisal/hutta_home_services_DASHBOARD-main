@@ -256,18 +256,21 @@ test('Workflow Center feature styles contain no legacy blue palette or blue-domi
   assert.deepEqual(blueRgb.map(match => match[0]), []);
 });
 
-test('reference overview omits New Request and exposes KPI, attention, activity, and relative-time interactions', () => {
+test('reference overview prioritizes three actionable summaries, attention, board, and collapsible activity', () => {
   const html = read('pages/admin-dashboard.html');
   const hub = read('assets/js/workflow-hub.js');
   const api = read('assets/js/api-service.js');
   assert.doesNotMatch(hub, /New Request/);
-  assert.match(hub, /Open Requests|open_requests/);
-  assert.match(hub, /Waiting for Vendors|waiting_vendors/);
-  assert.match(hub, /Awaiting Approval|awaiting_approval/);
-  assert.match(hub, /Scheduled This Week|scheduled_this_week/);
-  assert.match(hub, /Ready to Close|ready_to_close/);
+  assert.match(hub, /Needs attention/);
+  assert.match(hub, /Waiting on others/);
+  assert.match(hub, /Scheduled this week/);
+  assert.match(hub, /workflowBoard\(\)/);
+  assert.match(hub, /workflow-activity-drawer/);
+  assert.doesNotMatch(hub, /\$\{workflowBoard\(\)\}\$\{tabs\(0\)\}/);
   assert.match(hub, /relativeTime/);
   assert.match(api, /attentionLimit/);
   assert.match(api, /activityLimit/);
   assert.match(html, /workflowOverviewMount" aria-live="polite"/);
+  assert.equal((html.match(/id="workflowHubNavBadge"/g) || []).length, 1);
+  assert.doesNotMatch(html, /id="workflowNavBadge"/);
 });

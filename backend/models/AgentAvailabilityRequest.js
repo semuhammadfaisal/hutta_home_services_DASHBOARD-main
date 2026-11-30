@@ -21,5 +21,6 @@ const schema = new mongoose.Schema({
 
 schema.index({ availabilitySlotId: 1, status: 1 });
 schema.index({ transactionId: 1, createdAt: -1 });
+schema.index({ agentUserId: 1, status: 1, expiresAt: 1 });
 
 module.exports = mongoose.model('AgentAvailabilityRequest', schema);

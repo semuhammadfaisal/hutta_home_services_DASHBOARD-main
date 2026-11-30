@@ -18,6 +18,49 @@ const accessHistorySchema = new mongoose.Schema({
   occurredAt: { type: Date, default: Date.now }
 }, { _id: false });
 
+const repairItemSchema = new mongoose.Schema({
+  sourceDocumentId: { type: String, maxlength: 120 },
+  category: { type: String, trim: true, maxlength: 120 },
+  summary: { type: String, required: true, trim: true, maxlength: 1000 },
+  priority: { type: String, enum: ['low', 'medium', 'high', 'critical'], default: 'medium' },
+  status: { type: String, enum: ['open', 'requested', 'resolved', 'waived'], default: 'open' },
+  orderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Order' },
+  dueAt: Date,
+  resolutionNote: { type: String, trim: true, maxlength: 1000 },
+  resolvedAt: Date,
+  resolvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
+}, { timestamps: true });
+
+const checklistItemSchema = new mongoose.Schema({
+  key: { type: String, required: true, maxlength: 80 },
+  label: { type: String, required: true, maxlength: 180 },
+  required: { type: Boolean, default: true },
+  status: { type: String, enum: ['pending', 'complete', 'waived'], default: 'pending' },
+  note: { type: String, trim: true, maxlength: 1000 },
+  dueAt: Date,
+  completedAt: Date,
+  completedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
+}, { _id: false });
+
+const accessExtensionRequestSchema = new mongoose.Schema({
+  status: { type: String, enum: ['pending', 'approved', 'denied', 'cancelled'], default: 'pending' },
+  requestedEndsAt: { type: Date, required: true },
+  reason: { type: String, required: true, trim: true, maxlength: 1000 },
+  requestedAt: { type: Date, default: Date.now },
+  requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  decidedAt: Date,
+  decidedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  decisionNote: { type: String, trim: true, maxlength: 1000 }
+}, { timestamps: false });
+
+const riskEventSchema = new mongoose.Schema({
+  level: { type: String, enum: ['on_track', 'watch', 'high', 'critical'], required: true },
+  reasons: [{ type: String, maxlength: 500 }],
+  detectedAt: { type: Date, default: Date.now },
+  acknowledgedAt: Date,
+  acknowledgedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
+}, { _id: false });
+
 const realEstateTransactionSchema = new mongoose.Schema({
   agentUserId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
   customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer', required: true, index: true },
@@ -30,6 +73,10 @@ const realEstateTransactionSchema = new mongoose.Schema({
   status: { type: String, enum: ['invited', 'active', 'closed', 'revoked'], default: 'invited', index: true },
   permissions: { type: permissionSchema, default: () => ({}) },
   documents: { type: [attachmentSchema], default: [] },
+  repairItems: { type: [repairItemSchema], default: [] },
+  closingChecklist: { type: [checklistItemSchema], default: [] },
+  riskHistory: { type: [riskEventSchema], default: [] },
+  accessExtensionRequests: { type: [accessExtensionRequestSchema], default: [] },
   acceptedAt: Date,
   revokedAt: Date,
   extendedAt: Date,

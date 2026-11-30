@@ -304,7 +304,8 @@
     let panel = $('incomingResidentialReview');
     if (!panel) {
       panel = document.createElement('section'); panel.id = 'incomingResidentialReview'; panel.className = 'incoming-panel';
-      $('incomingLeadDistributionForm').prepend(panel);
+      const target = $('incomingInvitationForm') || $('incomingLeadDistributionForm');
+      target?.before(panel);
     }
     panel.hidden = order.source !== 'residential_portal';
     panel.style.display = panel.hidden ? 'none' : '';

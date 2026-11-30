@@ -2,6 +2,7 @@
   'use strict';
 
   const state = { agents: [], summary: {}, query: '', status: 'all', loading: false, error: '', selectedId: null };
+  let syncEvents = null; let lastSyncRefresh = 0;
   const byId = id => document.getElementById(id);
   const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character]);
   const titleCase = value => String(value || 'Unknown').replace(/[_-]+/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
@@ -89,7 +90,10 @@
 
   function backToAgents() { state.selectedId = null; window.dashboard?.showSection?.('agents'); history.replaceState(null, '', '#agents'); loadAgentDirectoryAdmin(); }
 
+  function connectCrmSync() { if (!window.EventSource || syncEvents) return; syncEvents = new EventSource('/api/agent-admin/events'); syncEvents.addEventListener('portal-sync', () => { if (Date.now() - lastSyncRefresh < 1200) return; lastSyncRefresh = Date.now(); if (state.selectedId) openAgent(state.selectedId); else loadAgentDirectoryAdmin(); }); syncEvents.onerror = () => {}; }
+
   function bind() {
+    connectCrmSync();
     byId('agentsRefresh')?.addEventListener('click', loadAgentDirectoryAdmin);
     byId('agentsSearch')?.addEventListener('input', event => { state.query = event.target.value; renderDirectory(); });
     byId('agentsStatus')?.addEventListener('change', event => { state.status = event.target.value; renderDirectory(); });

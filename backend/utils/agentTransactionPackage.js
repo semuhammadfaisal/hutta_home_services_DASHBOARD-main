@@ -15,6 +15,16 @@ function createAgentTransactionPackagePdf(pkg) {
       { label: 'Package contents', value: `${pkg.summary.completedJobs} completed job(s)`, lines: [`${pkg.summary.documents} file(s)`, `${pkg.summary.estimates} estimate(s)`, `${pkg.summary.invoices} invoice(s)`] }
     ]);
     drawNotePanel(document, { label: 'Privacy boundary', value: 'This package contains client-facing records only. Payment credentials, raw vendor estimates, vendor private contact information, internal notes, costs, markup, fees, profit, and margin are excluded.' });
+    drawSectionTitle(document, 'Closing readiness and risk');
+    drawText(document, `${pkg.closing?.readiness?.percent ?? 0}% ready · ${pkg.closing?.readiness?.label || 'Readiness pending'}`, { bold: true, size: 10 });
+    drawText(document, (pkg.closing?.risk?.reasons || []).join(' · ') || 'No closing risks detected.', { size: 8.5 });
+    (pkg.closing?.checklist || []).forEach(item => drawText(document, `${item.status === 'complete' ? 'Complete' : item.status === 'waived' ? 'Waived' : 'Pending'} · ${item.label}${item.dueAt ? ` · due ${date(item.dueAt)}` : ''}`, { size: 8.2 }));
+    drawSectionTitle(document, 'Inspection repair list');
+    if (!(pkg.closing?.repairItems || []).length) drawText(document, 'No inspection repair findings are recorded.', { color: '#77777C' });
+    (pkg.closing?.repairItems || []).forEach(item => drawText(document, `${item.status} · ${item.priority || 'medium'} priority · ${item.category || 'Finding'} · ${item.summary}${item.dueAt ? ` · due ${date(item.dueAt)}` : ''}`, { size: 8.2 }));
+    drawSectionTitle(document, 'Appointments');
+    if (!(pkg.closing?.appointments || []).length) drawText(document, 'No confirmed appointments are recorded.', { color: '#77777C' });
+    (pkg.closing?.appointments || []).forEach(item => drawText(document, `${item.service || 'Service visit'} · ${date(item.startsAt)} · ${item.status || 'scheduled'}`, { size: 8.2 }));
     drawSectionTitle(document, 'Service completion summaries');
     if (!pkg.completions.length) drawText(document, 'No completed service records are available yet.', { color: '#77777C' });
     pkg.completions.forEach(item => {

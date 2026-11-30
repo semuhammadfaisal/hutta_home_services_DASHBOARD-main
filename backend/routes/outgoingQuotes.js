@@ -501,7 +501,9 @@ router.post('/:quoteId/send', async (req, res, next) => {
         await PortalActivity.create([{ userId: autopilotApproval.profile.autopilot.consentedBy, customerId: order.customerId, propertyId: order.propertyId, orderId: order._id, type: 'autopilot_estimate_approved', title: 'Autopilot approved an estimate', summary: `${quote.quoteReference} · $${Number(quote.customerTotal).toFixed(2)} within your authorized limit.` }], { session });
         await Notification.create([{ userId: autopilotApproval.profile.autopilot.consentedBy, title: 'Autopilot estimate approved', message: `${quote.quoteReference} was automatically approved for $${Number(quote.customerTotal).toFixed(2)}.`, type: 'order', priority: 'medium', actionUrl: '#estimates', dedupeKey: `autopilot-estimate-approved:${quote._id}`, metadata: { orderId: order._id, propertyId: order.propertyId, quoteId: quote._id } }], { session });
       }
-      const sync = await synchronizeWorkflowOrder(order, workflowTarget, { session });
+      const sync = workflowTarget === 'quote_sent'
+        ? await synchronizeWorkflowOrder(order, 'quote_sent', { session })
+        : await synchronizeWorkflowOrder(order, 'customer_approved', { session });
       if (complianceErrors.length && complianceOverride && !existingOrderOverride) await SecurityAuditEvent.create([{
         action: 'outgoing_quote_compliance_override', userId: actorId(req), userEmail: req.user.email,
         entityType: 'OutgoingQuote', entityId: String(quote._id),

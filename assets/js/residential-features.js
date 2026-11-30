@@ -2,6 +2,7 @@
   'use strict';
 
   const featureState = { autopilot: null, maintenance: [], autopilotDirty: false, autopilotRefreshedAt: null, passport: null, passportEntryFilter: 'all', passportDocumentFilter: 'all', utilities: [], utilityFilter: 'all', notifications: [], account: null, referrals: null, messages: [], agentAccess: [] };
+  let syncEvents = null; let lastSyncRefresh = 0;
   const $ = id => document.getElementById(id);
   const escapeHtml = value => String(value ?? '').replace(/[&<>'"]/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' })[character]);
   const propertyId = () => window.ResidentialPortal?.state?.currentPropertyId;
@@ -316,7 +317,7 @@
     badge.setAttribute('aria-label', `Profile ${percentage}% complete`);
   }
   function renderAgentAccess() {
-    $('agentAccessList').innerHTML = featureState.agentAccess.length ? featureState.agentAccess.map(item => { const transaction = item.transaction || {}; const agent = item.agent || {}; return `<article class="transaction-card"><div><small>${escapeHtml(transaction.status || 'active')} · access ends ${escapeHtml(date(transaction.accessEndsAt))}</small><strong>${escapeHtml(agent.displayName || 'Real estate agent')}</strong><span>${escapeHtml(agent.brokerageName || transaction.label || '')} · ${escapeHtml(transaction.property?.label || 'Property')}</span><small>Cannot approve estimates or manage payment.</small></div><div class="transaction-actions">${item.capabilities?.canRevoke ? `<button class="button" type="button" data-revoke-agent="${escapeHtml(transaction.id)}">Revoke access</button>` : `<span>${escapeHtml(transaction.status || 'ended')}</span>`}</div></article>`; }).join('') : empty('No agent access', 'Active and recently ended real estate transaction access will appear here.');
+    $('agentAccessList').innerHTML = featureState.agentAccess.length ? featureState.agentAccess.map(item => { const transaction = item.transaction || {}; const agent = item.agent || {}; const extension = item.accessExtensionRequest; return `<article class="transaction-card"><div><small>${escapeHtml(transaction.status || 'active')} · access ends ${escapeHtml(date(transaction.accessEndsAt))}</small><strong>${escapeHtml(agent.displayName || 'Real estate agent')}</strong><span>${escapeHtml(agent.brokerageName || transaction.label || '')} · ${escapeHtml(transaction.property?.label || 'Property')}</span><small>Cannot approve estimates or manage payment.</small>${extension ? `<div class="inline-notice"><strong>Access extension requested</strong><span>Through ${escapeHtml(date(extension.requestedEndsAt))} · ${escapeHtml(extension.reason)}</span></div>` : ''}</div><div class="transaction-actions">${item.capabilities?.canDecideExtension ? `<button class="button" type="button" data-agent-extension-decision="approve" data-transaction-id="${escapeHtml(transaction.id)}" data-request-id="${escapeHtml(extension.id)}">Approve extension</button><button class="button button-secondary" type="button" data-agent-extension-decision="deny" data-transaction-id="${escapeHtml(transaction.id)}" data-request-id="${escapeHtml(extension.id)}">Decline</button>` : ''}${item.capabilities?.canRevoke ? `<button class="button" type="button" data-revoke-agent="${escapeHtml(transaction.id)}">Revoke access</button>` : `<span>${escapeHtml(transaction.status || 'ended')}</span>`}</div></article>`; }).join('') : empty('No agent access', 'Active and recently ended real estate transaction access will appear here.');
   }
   function populateAccountForm(account) {
     $('accountFirstName').value = account.firstName || '';
@@ -368,6 +369,12 @@
 
   const loaders = { autopilot: loadAutopilot, passport: loadPassport, utilities: loadUtilities, messages: loadMessages, notifications: loadNotifications, referrals: loadReferrals, account: loadAccount };
   async function loadRoute(route) { if (!loaders[route]) return; try { await loaders[route](); } catch (error) { toast(error.message || `${route} could not be loaded.`); } }
+  function connectPortalSync() {
+    if (!window.EventSource || syncEvents) return;
+    syncEvents = new EventSource('/api/residential/features/events');
+    syncEvents.addEventListener('portal-sync', event => { if (Date.now() - lastSyncRefresh < 1200) return; lastSyncRefresh = Date.now(); let detail = {}; try { detail = JSON.parse(event.data || '{}'); } catch {} window.dispatchEvent(new CustomEvent('residential:sync', { detail })); loadNotifications().catch(() => {}); loadRoute(window.ResidentialPortal?.state?.route).catch(() => {}); });
+    syncEvents.onerror = () => {};
+  }
 
   document.addEventListener('DOMContentLoaded', () => {
     $('autopilotForm').addEventListener('submit', saveAutopilot);
@@ -395,10 +402,11 @@
       const requestNow = event.target.closest('[data-autopilot-request-now]'); if (requestNow) await runAutopilotServiceAction(requestNow, 'request');
       const skip = event.target.closest('[data-autopilot-skip]'); if (skip && window.confirm('Skip this maintenance cycle and move it to the next interval?')) await runAutopilotServiceAction(skip, 'skip');
       const read = event.target.closest('[data-read-notification]'); if (read) { await window.APIService.readResidentialNotification(read.dataset.readNotification); await loadNotifications(); }
+      const extensionDecision = event.target.closest('[data-agent-extension-decision]'); if (extensionDecision) { const approved = extensionDecision.dataset.agentExtensionDecision === 'approve'; const note = window.prompt(approved ? 'Optional note for the agent:' : 'Why are you declining this request?') || ''; extensionDecision.disabled = true; try { await window.APIService.decideResidentialAgentAccessExtension(extensionDecision.dataset.transactionId, extensionDecision.dataset.requestId, extensionDecision.dataset.agentExtensionDecision, note); toast(approved ? 'Agent access extension approved.' : 'Agent access extension declined.'); await loadAccount(); } catch (error) { toast(error.message || 'The extension decision could not be saved.'); extensionDecision.disabled = false; } }
       const revoke = event.target.closest('[data-revoke-agent]'); if (revoke) { const reason = window.prompt('Why are you revoking this agent’s property access?'); if (!reason) return; revoke.disabled = true; try { await window.APIService.revokeResidentialAgentAccess(revoke.dataset.revokeAgent, reason); toast('Agent access revoked immediately.'); await loadAccount(); } catch (error) { toast(error.message || 'Agent access could not be revoked.'); revoke.disabled = false; } }
     });
     window.addEventListener('residential:route', event => loadRoute(event.detail.route));
-    window.addEventListener('residential:loaded', () => { loadNotifications(); loadRoute(window.ResidentialPortal.state.route); });
+    window.addEventListener('residential:loaded', () => { connectPortalSync(); loadNotifications(); loadRoute(window.ResidentialPortal.state.route); });
     window.addEventListener('residential:property-changed', event => loadRoute(event.detail.route));
     window.setInterval(refreshAutopilotLiveState, 30000);
   });

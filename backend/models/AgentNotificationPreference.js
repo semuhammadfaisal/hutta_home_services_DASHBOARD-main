@@ -11,6 +11,14 @@ const schema = new mongoose.Schema({
     scheduling: { type: Boolean, default: true },
     packages: { type: Boolean, default: true },
     access: { type: Boolean, default: true }
+  },
+  dashboardWidgets: {
+    actions: { type: Boolean, default: true },
+    schedule: { type: Boolean, default: true },
+    closings: { type: Boolean, default: true },
+    work: { type: Boolean, default: true },
+    referrals: { type: Boolean, default: true },
+    activity: { type: Boolean, default: true }
   }
 }, { timestamps: true });
 

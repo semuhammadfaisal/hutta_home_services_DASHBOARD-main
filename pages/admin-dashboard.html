@@ -17,7 +17,7 @@
     <link rel="stylesheet" href="../assets/css/settings.css?v=20260806-settings-ui">
     <link rel="stylesheet" href="../assets/css/pipeline.css">
     <link rel="stylesheet" href="../assets/css/accounting-styles.css">
-    <link rel="stylesheet" href="../assets/css/calendar.css">
+    <link rel="stylesheet" href="../assets/css/calendar.css?v=20261201-calendar-neutral-v5">
     <link rel="stylesheet" href="../assets/css/detail-pages.css?v=20261010-order-message-reply">
     <link rel="stylesheet" href="../assets/css/toast.css">
     <link rel="stylesheet" href="../assets/css/users.css">
@@ -168,11 +168,6 @@
                     <i class="fas fa-route"></i>
                     <span>Workflow Center</span>
                     <span class="workflow-nav-badge" id="workflowHubNavBadge" hidden>0</span>
-                    <span id="workflowNavBadge" hidden>0</span>
-                    <span id="incomingQuotesNavBadge" hidden>0</span>
-                    <span id="outgoingQuotesNavBadge" hidden>0</span>
-                    <span id="customerApprovalsNavBadge" hidden>0</span>
-                    <span id="schedulingNavBadge" hidden>0</span>
                 </a>
             </li>
             <li class="sidebar-section-label" aria-hidden="true">Operations</li>
@@ -1237,7 +1232,7 @@
                 </div>
                 <section id="incomingRequirementApprovals" class="incoming-panel vendor-requirement-approvals" hidden aria-live="polite"></section>
                 <div class="incoming-action-grid">
-                    <form id="incomingLeadDistributionForm" class="incoming-panel incoming-lead-distribution">
+                    <form id="incomingLeadDistributionForm" class="incoming-panel incoming-lead-distribution" hidden style="display: none !important;">
                         <div class="incoming-panel-heading"><span><i class="fas fa-bullhorn"></i></span><div><h3>Distribute Lead to Qualified Vendors</h3><p>Send the same client-safe opportunity to multiple vendors. Accepting commits them to bid but does not award the job.</p></div></div>
                         <div id="incomingLeadCandidates" class="incoming-lead-candidates" aria-live="polite"><p>Loading qualified vendors…</p></div>
                         <div class="incoming-invite-fields">
@@ -1460,13 +1455,26 @@
                     </div>
                 </div>
                 <div class="order-detail-actions">
-                    <button type="button" class="btn-primary" id="residentialReviewVendorsButton" hidden onclick="window.reviewResidentialVendorRequest(window.currentDetailOrderData._id)">Review &amp; Send to Vendors →</button>
-                    <button type="button" class="btn-secondary order-detail-edit-btn" onclick="editCurrentDetailOrder()">
-                        <i class="fas fa-edit"></i> Edit
-                    </button>
-                    <button type="button" class="btn-danger order-detail-delete-btn" onclick="deleteCurrentDetailOrder()">
-                        <i class="fas fa-trash"></i> Delete
-                    </button>
+                    <button type="button" class="btn-primary" id="residentialReviewVendorsButton" hidden onclick="runOrderWorkflowNextAction()" title="Review &amp; Send to Vendors">Continue workflow <i class="fas fa-arrow-right" aria-hidden="true"></i></button>
+                    <details class="order-more-actions" id="orderMoreActions">
+                        <summary><i class="fas fa-ellipsis-vertical" aria-hidden="true"></i> More actions</summary>
+                        <div class="order-more-actions-menu">
+                            <div class="order-workflow-move" id="orderWorkflowMove" hidden>
+                                <label for="orderWorkflowStageSelect">Administrative stage change</label>
+                                <select id="orderWorkflowStageSelect" aria-label="Move order to workflow stage">
+                                    <option value="1">Request</option>
+                                    <option value="2">Vendor Quotes</option>
+                                    <option value="3">Customer Quote</option>
+                                    <option value="4">Approval</option>
+                                    <option value="5">Scheduling</option>
+                                    <option value="6">Closeout &amp; Invoice</option>
+                                </select>
+                                <button type="button" class="btn-secondary" id="orderWorkflowMoveButton" onclick="moveCurrentOrderWorkflowStage()">Change stage</button>
+                            </div>
+                            <button type="button" class="btn-secondary order-detail-edit-btn" onclick="editCurrentDetailOrder()"><i class="fas fa-edit"></i> Edit order</button>
+                            <button type="button" class="order-delete-link order-detail-delete-btn" onclick="deleteCurrentDetailOrder()"><i class="fas fa-trash"></i> Delete order</button>
+                        </div>
+                    </details>
                 </div>
             </header>
             
@@ -3379,44 +3387,268 @@
                 <div class="smpl-section-header-copy">
                     <p class="page-eyebrow">Command</p>
                     <h1>Calendar</h1>
-                    <p class="smpl-section-description">Scheduled work across your operation.</p>
+                    <p class="smpl-section-description">Scheduled work and appointments across your operation.</p>
+                </div>
+                <div class="header-actions smpl-section-header-actions cal-header-actions">
+                    <button type="button" class="btn-primary" onclick="showAddOrderModal()">
+                        <i class="fas fa-plus"></i> New Order
+                    </button>
+                    <button type="button" class="btn-secondary" onclick="toggleUnscheduledTray()" id="btnUnscheduledTray" title="Toggle Unscheduled Orders Tray">
+                        <i class="fas fa-inbox"></i> Unscheduled <span class="cal-badge-pill" id="unscheduledCountBadge">0</span>
+                    </button>
+                    <button type="button" class="btn-secondary" onclick="openCalendarSyncModal()" title="External Sync &amp; iCal Export">
+                        <i class="fas fa-sync-alt"></i> Sync &amp; Export
+                    </button>
+                    <button type="button" class="btn-secondary btn-icon" onclick="toggleCalendarFullscreen()" id="btnCalendarFullscreen" title="Toggle Fullscreen Command Center">
+                        <i class="fas fa-expand"></i>
+                    </button>
                 </div>
             </header>
             
-            <div class="calendar-layout">
-                <div class="calendar-container">
-                    <div class="calendar-header">
-                        <button type="button" class="btn-secondary" onclick="previousMonth()" aria-label="Previous month">
-                            <i class="fas fa-chevron-left"></i>
-                        </button>
-                        <h2 id="calendarMonth">January 2024</h2>
-                        <button type="button" class="btn-secondary" onclick="nextMonth()" aria-label="Next month">
-                            <i class="fas fa-chevron-right"></i>
-                        </button>
-                    </div>
-                    
-                    <div class="calendar-grid">
-                        <div class="calendar-day-header">Sunday</div>
-                        <div class="calendar-day-header">Monday</div>
-                        <div class="calendar-day-header">Tuesday</div>
-                        <div class="calendar-day-header">Wednesday</div>
-                        <div class="calendar-day-header">Thursday</div>
-                        <div class="calendar-day-header">Friday</div>
-                        <div class="calendar-day-header">Saturday</div>
-                    </div>
-                    
-                    <div class="calendar-grid" id="calendarDays"></div>
-                </div>
-                
-                <div class="calendar-detail-panel" id="calendarDetailPanel" style="display: none;">
-                    <div class="detail-panel-header">
-                        <h3 id="detailPanelTitle">Event Details</h3>
-                        <button type="button" class="btn-close" onclick="closeDetailPanel()" aria-label="Close event details">
+            <div class="calendar-workspace-wrapper" id="calendarWorkspaceWrapper">
+                <!-- Unscheduled Orders Tray (Collapsible Sidebar) -->
+                <aside class="cal-unscheduled-tray" id="calendarUnscheduledTray" style="display: none;">
+                    <div class="cal-tray-header">
+                        <div class="cal-tray-title">
+                            <i class="fas fa-inbox"></i>
+                            <span>Unscheduled Orders</span>
+                            <span class="cal-badge-pill" id="trayOrdersCount">0</span>
+                        </div>
+                        <button type="button" class="btn-close-sm" onclick="toggleUnscheduledTray()" title="Close Tray">
                             <i class="fas fa-times"></i>
                         </button>
                     </div>
-                    <div class="detail-panel-body" id="detailPanelBody">
-                        <!-- Details will be populated here -->
+                    <p class="cal-tray-hint">Drag any order onto a calendar slot to schedule it.</p>
+                    <div class="cal-tray-list" id="calendarUnscheduledList">
+                        <!-- Unscheduled order cards will be populated here -->
+                    </div>
+                </aside>
+
+                <!-- Main Calendar Layout Area -->
+                <div class="calendar-layout" id="calendarMainLayout">
+                    <!-- Top Multi-Control Toolbar -->
+                    <div class="calendar-master-toolbar">
+                        <!-- Left: Navigation Controls -->
+                        <div class="cal-toolbar-group cal-nav-group">
+                            <button type="button" class="btn-cal-nav" onclick="goToToday()" title="Jump to current date">Today</button>
+                            <div class="cal-nav-arrows">
+                                <button type="button" class="btn-cal-icon" onclick="calNavigate(-1)" aria-label="Previous period">
+                                    <i class="fas fa-chevron-left"></i>
+                                </button>
+                                <button type="button" class="btn-cal-icon" onclick="calNavigate(1)" aria-label="Next period">
+                                    <i class="fas fa-chevron-right"></i>
+                                </button>
+                            </div>
+                            <h2 id="calendarMonth" class="cal-period-title">November 2026</h2>
+                            <div class="cal-date-picker-wrap" title="Jump to specific date">
+                                <input type="date" id="calendarDateJump" class="cal-date-jump-input" onchange="jumpToDate(this.value)">
+                            </div>
+                        </div>
+
+                        <!-- Center: Multi-View Switcher -->
+                        <div class="cal-toolbar-group cal-views-group">
+                            <div class="cal-view-tabs" role="tablist" aria-label="Calendar view">
+                                <button type="button" class="cal-tab-btn active" role="tab" aria-selected="true" aria-controls="calendarMonthViewContainer" data-view="month" onclick="setCalendarViewMode('month')">
+                                    <i class="fas fa-calendar-alt"></i> Month
+                                </button>
+                                <button type="button" class="cal-tab-btn" role="tab" aria-selected="false" aria-controls="calendarWeekViewContainer" data-view="week" onclick="setCalendarViewMode('week')">
+                                    <i class="fas fa-calendar-week"></i> Week
+                                </button>
+                                <button type="button" class="cal-tab-btn" role="tab" aria-selected="false" aria-controls="calendarDayViewContainer" data-view="day" onclick="setCalendarViewMode('day')">
+                                    <i class="fas fa-calendar-day"></i> Day
+                                </button>
+                                <button type="button" class="cal-tab-btn" role="tab" aria-selected="false" aria-controls="calendarAgendaViewContainer" data-view="agenda" onclick="setCalendarViewMode('agenda')">
+                                    <i class="fas fa-list-ul"></i> Agenda
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Right: Search & View Options -->
+                        <div class="cal-toolbar-group cal-quick-options">
+                            <div class="cal-search-wrap">
+                                <i class="fas fa-search cal-search-icon"></i>
+                                <input type="text" id="calendarSearchInput" placeholder="Search orders, customers, vendors..." oninput="handleCalendarSearch(this.value)" autocomplete="off">
+                                <button type="button" class="cal-search-clear" id="calSearchClearBtn" onclick="clearCalendarSearch()" style="display: none;" title="Clear search">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Clean Filter Bar -->
+                    <div class="calendar-filters-strip">
+                        <div class="cal-filter-item">
+                            <label for="calendarVendorFilter"><i class="fas fa-user-tie"></i> Vendor</label>
+                            <select id="calendarVendorFilter" onchange="applyCalendarFilters()">
+                                <option value="">All Vendors</option>
+                            </select>
+                        </div>
+                        <div class="cal-filter-item">
+                            <label for="calendarCategoryFilter"><i class="fas fa-tools"></i> Service</label>
+                            <select id="calendarCategoryFilter" onchange="applyCalendarFilters()">
+                                <option value="">All Services</option>
+                                <option value="Plumbing">Plumbing</option>
+                                <option value="HVAC">HVAC</option>
+                                <option value="Electrical">Electrical</option>
+                                <option value="Roofing">Roofing</option>
+                                <option value="Handyman">Handyman</option>
+                                <option value="Appliance">Appliance</option>
+                                <option value="Painting">Painting</option>
+                                <option value="General">General Maintenance</option>
+                            </select>
+                        </div>
+                        <div class="cal-filter-item">
+                            <label for="calendarStatusFilter"><i class="fas fa-check-circle"></i> Status</label>
+                            <select id="calendarStatusFilter" onchange="applyCalendarFilters()">
+                                <option value="">All Statuses</option>
+                                <option value="scheduled">Scheduled</option>
+                                <option value="in_progress">In Progress</option>
+                                <option value="pending">Pending</option>
+                                <option value="completed">Completed</option>
+                            </select>
+                        </div>
+                        <div class="cal-filter-item cal-filter-reset">
+                            <button type="button" class="btn-cal-text" onclick="resetCalendarFilters()" title="Reset all active filters">
+                                <i class="fas fa-undo"></i> Reset
+                            </button>
+                        </div>
+                    </div>
+
+
+                    <!-- Main Views Area -->
+                    <div class="calendar-container" id="calendarMainContainer">
+                        <!-- 1. MONTH VIEW -->
+                        <div id="calendarMonthViewContainer" class="cal-view-section" role="tabpanel">
+                            <div class="calendar-grid cal-month-headers">
+                                <div class="calendar-day-header">Sun</div>
+                                <div class="calendar-day-header">Mon</div>
+                                <div class="calendar-day-header">Tue</div>
+                                <div class="calendar-day-header">Wed</div>
+                                <div class="calendar-day-header">Thu</div>
+                                <div class="calendar-day-header">Fri</div>
+                                <div class="calendar-day-header">Sat</div>
+                            </div>
+                            <div class="calendar-grid" id="calendarDays"></div>
+                        </div>
+
+                        <!-- 2. WEEK VIEW -->
+                        <div id="calendarWeekViewContainer" class="cal-view-section" role="tabpanel" style="display: none;">
+                            <div class="cal-week-grid-wrapper">
+                                <div class="cal-week-header-row" id="calendarWeekHeaders">
+                                    <!-- Populated dynamically with Day names & Dates -->
+                                </div>
+                                <div class="cal-week-body" id="calendarWeekBody">
+                                    <!-- Populated dynamically with hourly slots -->
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 3. DAY VIEW -->
+                        <div id="calendarDayViewContainer" class="cal-view-section" role="tabpanel" style="display: none;">
+                            <div class="cal-day-wrapper">
+                                <div class="cal-day-summary-banner" id="calendarDaySummaryBanner">
+                                    <!-- Day headline, total jobs, revenue summary -->
+                                </div>
+                                <div class="cal-day-hourly-timeline" id="calendarDayTimeline">
+                                    <!-- Hourly breakdown and appointment cards -->
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 5. AGENDA / LIST VIEW -->
+                        <div id="calendarAgendaViewContainer" class="cal-view-section" role="tabpanel" style="display: none;">
+                            <div class="cal-agenda-wrapper">
+                                <div class="cal-agenda-toolbar">
+                                    <span class="cal-agenda-info" id="calendarAgendaInfo">Showing upcoming scheduled orders</span>
+                                </div>
+                                <div class="cal-agenda-list" id="calendarAgendaList">
+                                    <!-- List items grouped by date -->
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Slide-Out Event Detail Panel -->
+                    <div class="calendar-detail-panel" id="calendarDetailPanel" style="display: none;">
+                        <div class="detail-panel-header">
+                            <div class="detail-panel-title-wrap">
+                                <span class="detail-panel-eyebrow" id="detailPanelEyebrow">Job Overview</span>
+                                <h3 id="detailPanelTitle">Order Details</h3>
+                            </div>
+                            <button type="button" class="btn-close" onclick="closeDetailPanel()" aria-label="Close event details">
+                                <i class="fas fa-times"></i>
+                            </button>
+                        </div>
+                        <div class="detail-panel-body" id="detailPanelBody">
+                            <!-- Details will be populated here -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Hover Quick-Preview Card (Floating) -->
+            <div class="cal-hover-popover" id="calendarHoverPopover" style="display: none;">
+                <div class="cal-popover-header">
+                    <span class="cal-popover-badge" id="popoverBadge">Order</span>
+                    <span class="cal-popover-id" id="popoverId">#ORD-000</span>
+                </div>
+                <h4 class="cal-popover-title" id="popoverTitle">Service Title</h4>
+                <div class="cal-popover-info">
+                    <div class="cal-popover-row"><i class="fas fa-user"></i> <span id="popoverCustomer">Customer</span></div>
+                    <div class="cal-popover-row"><i class="fas fa-clock"></i> <span id="popoverTime">Time Window</span></div>
+                    <div class="cal-popover-row"><i class="fas fa-map-marker-alt"></i> <span id="popoverAddress">Address</span></div>
+                    <div class="cal-popover-row"><i class="fas fa-user-tie"></i> <span id="popoverTech">Vendor</span></div>
+                </div>
+                <div class="cal-popover-footer">
+                    <span class="cal-popover-amount" id="popoverAmount">$0.00</span>
+                    <span class="cal-popover-status" id="popoverStatus">Scheduled</span>
+                </div>
+            </div>
+
+            <!-- External Calendar Sync & Export Modal -->
+            <div class="modal" id="calendarSyncModal" style="display: none;">
+                <div class="modal-dialog">
+                    <div class="modal-content">
+                        <div class="modal-header">
+                            <div>
+                                <h3 class="modal-title"><i class="fas fa-sync-alt"></i> Calendar Synchronization &amp; Export</h3>
+                                <p class="modal-subtitle">Sync your schedule with Google, Apple, or Outlook</p>
+                            </div>
+                            <button type="button" class="modal-close" onclick="closeCalendarSyncModal()">&times;</button>
+                        </div>
+                        <div class="modal-body">
+                            <div class="cal-sync-option-card">
+                                <div class="cal-sync-icon"><i class="fas fa-file-download"></i></div>
+                                <div class="cal-sync-desc">
+                                    <h4>Download iCalendar File (.ics)</h4>
+                                    <p>Export all currently scheduled orders into a standard .ics file importable into any calendar app.</p>
+                                    <button type="button" class="btn-primary btn-sm" onclick="exportCalendarIcs()">
+                                        <i class="fas fa-download"></i> Download .ics File
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="cal-sync-option-card">
+                                <div class="cal-sync-icon"><i class="fab fa-google"></i></div>
+                                <div class="cal-sync-desc">
+                                    <h4>Google Calendar &amp; Microsoft Graph</h4>
+                                    <p>Connect technician field accounts to sync appointment updates in real-time.</p>
+                                    <div class="cal-sync-badges">
+                                        <span class="badge badge-success"><i class="fas fa-check-circle"></i> Service Provider Ready</span>
+                                        <span class="badge badge-neutral">Arizona Time (MST)</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="cal-sync-feed-box">
+                                <label><i class="fas fa-link"></i> WebCal Live Feed URL (Subscribe)</label>
+                                <div class="cal-copy-input-group">
+                                    <input type="text" id="webcalFeedUrl" readonly value="https://smplfix.com/api/calendar/feed?token=live_ops_az_mst">
+                                    <button type="button" class="btn-secondary btn-sm" onclick="copyWebcalUrl()">Copy Link</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="modal-footer">
+                            <button type="button" class="btn-secondary" onclick="closeCalendarSyncModal()">Close</button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -4999,7 +5231,7 @@
     <script src="../assets/js/pipeline-mongodb.js?v=20260806-board-ux"></script>
     <script src="../assets/js/pipeline-drag-fix.js"></script>
     <script src="../assets/js/accounting-system.js"></script>
-    <script src="../assets/js/calendar.js"></script>
+    <script src="../assets/js/calendar.js?v=20261201-calendar-neutral-v5"></script>
     <script src="../assets/js/top-customers.js"></script>
     <script src="../assets/js/recurring-custom-frequency.js"></script>
     <script src="../assets/js/dashboard-script.js?v=20261010-autopilot-confirm-work"></script>

@@ -6,7 +6,7 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '../..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 const { completedOrder, cancelledOrder, daysFromPhoenixToday, readinessFor, riskRank } = require('../utils/agentOverview');
-const { PORTAL_SOURCES, ISOLATED_INTAKE_SOURCES, workspaceFilter } = require('../utils/serviceRequestWorkspace');
+const { PORTAL_SOURCES, ISOLATED_INTAKE_SOURCES, REQUEST_INBOX_SOURCES, workspaceFilter } = require('../utils/serviceRequestWorkspace');
 
 test('overview date windows use Phoenix calendar days', () => {
   const now = new Date('2026-07-01T06:30:00.000Z'); // June 30, 11:30 PM in Phoenix
@@ -28,8 +28,21 @@ test('overview readiness excludes cancelled work and labels no-work transactions
 });
 
 test('pending agent intake is excluded from both shared request workspaces', () => {
-  assert.deepEqual(workspaceFilter({ query: { workspace: 'service-requests' } }), { source: { $in: PORTAL_SOURCES } });
-  assert.deepEqual(workspaceFilter({ query: {} }), { source: { $nin: [...PORTAL_SOURCES, ...ISOLATED_INTAKE_SOURCES] } });
+  assert.deepEqual(workspaceFilter({ query: { workspace: 'service-requests' } }), {
+    $and: [
+      { source: { $in: REQUEST_INBOX_SOURCES } },
+      { workflowStatus: 'request_received' }
+    ]
+  });
+  assert.deepEqual(workspaceFilter({ query: {} }), {
+    $and: [
+      { source: { $nin: ISOLATED_INTAKE_SOURCES } },
+      { $or: [
+        { source: { $nin: REQUEST_INBOX_SOURCES } },
+        { workflowStatus: { $ne: 'request_received' } }
+      ] }
+    ]
+  });
   assert.ok(ISOLATED_INTAKE_SOURCES.includes('agent_portal'));
   assert.ok(!PORTAL_SOURCES.includes('agent_portal'));
   assert.ok(PORTAL_SOURCES.includes('agent_fulfillment'));

@@ -28,7 +28,7 @@ const vendorAssignmentSchema = new mongoose.Schema({
 const customerRequestActionSchema = new mongoose.Schema({
   type: {
     type: String,
-    enum: ['submitted', 'emergency_submitted', 'book_again', 'cancel_requested', 'reschedule_requested'],
+    enum: ['submitted', 'emergency_submitted', 'book_again', 'cancel_requested', 'reschedule_requested', 'amend_requested'],
     required: true
   },
   requestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
@@ -205,8 +205,10 @@ orderSchema.index({ satisfactionDecisionId: 1 }, { unique: true, sparse: true })
 orderSchema.index({ paymentProofSubmissionId: 1 }, { sparse: true });
 orderSchema.index({ scheduledStart: 1 });
 orderSchema.index({ source: 1, createdAt: -1 });
+orderSchema.index({ source: 1, workflowStatus: 1, createdAt: -1 });
 orderSchema.index({ portalSubmissionKey: 1 }, { unique: true, sparse: true });
 orderSchema.index({ 'residentialRequest.transactionId': 1, createdAt: -1 });
+orderSchema.index({ transactionId: 1, createdAt: -1 });
 orderSchema.index({ repeatedFromOrderId: 1 }, { sparse: true });
 orderSchema.index({ 'commercialContext.organizationId': 1, propertyId: 1, createdAt: -1 });
 orderSchema.index({ 'commercialContext.serviceAgreementId': 1, createdAt: -1 });

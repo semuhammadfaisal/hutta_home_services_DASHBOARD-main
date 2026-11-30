@@ -24,6 +24,7 @@
   })();
   const state = {
     overview: null,
+    serviceRequests: null,
     activeStage: 0,
     currentOrderId: '',
     filters: restored.filters || {},
@@ -34,6 +35,17 @@
     routing: false
   };
   const esc = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+  const workflowIcon = name => {
+    const paths = {
+      intake: '<path d="M4 5.5h16v11H15.5l-2 2h-3l-2-2H4z"/><path d="M8 10.5h8"/>',
+      approval: '<circle cx="12" cy="12" r="8"/><path d="m8.5 12 2.25 2.25L15.75 9"/>',
+      scheduling: '<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M8 3.5v4M16 3.5v4M4 9.5h16M8 13h3M13 13h3M8 16h3"/>',
+      closeout: '<path d="M7 3.5h10l2 2v15l-3-1.5-4 1.5-4-1.5-3 1.5v-15z"/><path d="M9 9h6M9 12.5h6M9 16h3"/>',
+      user: '<circle cx="12" cy="8" r="3"/><path d="M6.5 19c.5-3.2 2.3-5 5.5-5s5 1.8 5.5 5"/>',
+      check: '<path d="m6 12.5 3.5 3.5L18 7.5"/>'
+    };
+    return '<svg class="workflow-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || paths.check) + '</svg>';
+  };
   const fmtDate = value => value ? new Date(value).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
   const relativeTime = value => {
     const time = new Date(value).getTime();
@@ -99,6 +111,7 @@
         state.scroll[state.activeStage] = window.scrollY;
         persist();
       }
+      if (window.ServiceRequestsActive) stage = 0;
       state.activeStage = Number(stage || 0);
       state.currentOrderId = orderId || '';
       setSidebarActive();
@@ -126,26 +139,62 @@
   }
 
   function overviewHeader() {
-    return `<header class="workflow-hub-header workflow-reference-header smpl-section-header"><div class="smpl-section-header-copy"><p class="page-eyebrow">${window.ServiceRequestsActive ? 'Portal requests' : 'Command'}</p><h1>${window.ServiceRequestsActive ? 'Service Requests' : 'Workflow center'}</h1><p class="smpl-section-description">Requests, quotes, approvals, scheduling, and closeout.</p></div><div class="workflow-hub-actions smpl-section-header-actions"><span class="workflow-updated">Updated <time data-relative-time="${esc(state.overview?.refreshedAt || '')}">${relativeTime(state.overview?.refreshedAt)}</time></span><button class="btn-refresh" type="button" data-workflow-refresh><i class="fas fa-sync-alt" aria-hidden="true"></i> Refresh</button></div></header>`;
+    const description = window.ServiceRequestsActive
+      ? 'New inbound requests. Review and accept each request to move it into the Workflow Center.'
+      : 'Every accepted request, from vendor coordination through closeout.';
+    return `<header class="workflow-hub-header workflow-reference-header smpl-section-header"><div class="smpl-section-header-copy"><p class="page-eyebrow">${window.ServiceRequestsActive ? 'Inbox' : 'Command'}</p><h1>${window.ServiceRequestsActive ? 'Service Requests' : 'Workflow Center'}</h1><p class="smpl-section-description">${description}</p></div><div class="workflow-hub-actions smpl-section-header-actions"><span class="workflow-updated">Updated <time data-relative-time="${esc(state.overview?.refreshedAt || new Date().toISOString())}">${relativeTime(state.overview?.refreshedAt)}</time></span><button class="btn-refresh" type="button" data-workflow-refresh><i class="fas fa-sync-alt" aria-hidden="true"></i> Refresh</button></div></header>`;
   }
 
-  const metricIcons = {
-    open_requests: 'fa-file-alt',
-    waiting_vendors: 'fa-users',
-    awaiting_approval: 'fa-user-clock',
-    scheduled_this_week: 'fa-calendar-alt',
-    ready_to_close: 'fa-check-circle'
-  };
-  const metricClearLabels = {
-    open_requests: 'No blockers',
-    waiting_vendors: 'No overdue requests',
-    awaiting_approval: 'No overdue quotes',
-    scheduled_this_week: 'Current Phoenix week',
-    ready_to_close: 'No overdue feedback'
-  };
-
   function metricCards() {
-    return `<section class="workflow-kpi-grid" aria-label="Workflow performance">${(state.overview?.metrics || []).map(metric => `<button type="button" class="workflow-kpi-card tone-${esc(metric.tone || 'info')}" data-workflow-view="stage-${Number(metric.targetStage || 1)}"><span class="workflow-kpi-icon"><i class="fas ${metricIcons[metric.key] || 'fa-chart-line'}" aria-hidden="true"></i></span><span class="workflow-kpi-copy"><span>${esc(metric.label)}</span><strong>${Number(metric.total || 0).toLocaleString()}</strong>${metric.supportingCount ? `<small><i class="fas fa-exclamation-circle" aria-hidden="true"></i>${Number(metric.supportingCount).toLocaleString()} ${esc(metric.supportingLabel)}</small>` : `<small class="is-clear"><i class="fas fa-check-circle" aria-hidden="true"></i>${esc(metricClearLabels[metric.key] || 'Up to date')}</small>`}</span></button>`).join('')}</section>`;
+    const metrics = new Map((state.overview?.metrics || []).map(item => [item.key, item]));
+    const waiting = Number(metrics.get('waiting_vendors')?.total || 0) + Number(metrics.get('awaiting_approval')?.total || 0);
+    const cards = [
+      { label: 'Needs attention', total: Number(state.overview?.actionRequiredTotal || 0), detail: 'Blocked, overdue, or unassigned', icon: 'fa-exclamation-triangle', tone: 'danger', action: 'data-show-attention' },
+      { label: 'Waiting on others', total: waiting, detail: 'Vendor quotes or customer approval', icon: 'fa-clock', tone: 'warning', view: 2 },
+      { label: 'Scheduled this week', total: Number(metrics.get('scheduled_this_week')?.total || 0), detail: 'Confirmed service visits', icon: 'fa-calendar-alt', tone: 'info', view: 5 }
+    ];
+    return `<section class="workflow-kpi-grid workflow-kpi-compact" aria-label="Workflow priorities">${cards.map(card => `<button type="button" class="workflow-kpi-card tone-${card.tone}" ${card.action || `data-workflow-view="stage-${card.view}"`}><span class="workflow-kpi-icon"><i class="fas ${card.icon}" aria-hidden="true"></i></span><span class="workflow-kpi-copy"><span>${card.label}</span><strong>${card.total.toLocaleString()}</strong><small>${card.detail}</small></span><i class="fas fa-chevron-right workflow-kpi-arrow" aria-hidden="true"></i></button>`).join('')}</section>`;
+  }
+
+  const BOARD_COLUMNS = [
+    { key: 'coordination', label: 'Intake & Quotes', stages: [1, 2, 3] },
+    { key: 'approval', label: 'Customer Approval', stages: [4] },
+    { key: 'scheduling', label: 'Scheduling', stages: [5] },
+    { key: 'closeout', label: 'Closeout & Invoice', stages: [6] }
+  ];
+
+  function workflowBoard() {
+    const itemsById = new Map((state.overview?.board || []).map(item => [String(item._id), item]));
+    (state.overview?.attention || []).forEach(item => { if (!itemsById.has(String(item._id))) itemsById.set(String(item._id), item); });
+    const items = [...itemsById.values()];
+    return `<section class="workflow-board-panel" aria-labelledby="workflowBoardTitle">
+      <div class="workflow-board-heading"><div><p class="page-eyebrow">Active work</p><h2 id="workflowBoardTitle">Workflow Board</h2></div><div class="workflow-board-legend" aria-label="Urgency legend"><span class="new">New</span><span class="waiting">Waiting</span><span class="on-track">On track</span><span class="overdue">Overdue / stuck</span></div></div>
+      <div class="workflow-board">${BOARD_COLUMNS.map((column, index) => {
+        const cards = items.filter(item => column.stages.includes(Number(item.stage)));
+        return `<section class="workflow-board-column" aria-labelledby="workflow-column-${column.key}"><header><span class="workflow-column-number">${index + 1}</span><button type="button" data-workflow-view="stage-${column.stages[0]}" class="workflow-column-title"><h3 id="workflow-column-${column.key}">${column.label}</h3><small>${cards.length} ${cards.length === 1 ? 'order' : 'orders'}</small></button></header><div class="workflow-board-stack">${cards.length ? cards.map(item => `<button type="button" class="workflow-board-card urgency-${esc(item.urgency || 'on-track')}" data-workflow-order="${esc(item._id)}"><span class="workflow-card-reference">${esc(item.requestReference || item.orderId)}</span><strong>${esc(item.customer?.name || 'Customer')}</strong><span class="workflow-card-service">${esc(item.service || 'Service request')}</span><span class="workflow-card-footer"><span><i class="fas fa-user" aria-hidden="true"></i>${esc(item.employee?.name || 'Unassigned')}</span><time datetime="${esc(item.updatedAt || item.createdAt)}" data-relative-time="${esc(item.updatedAt || item.createdAt)}">${relativeTime(item.updatedAt || item.createdAt)}</time></span></button>`).join('') : '<div class="workflow-board-empty"><i class="fas fa-check" aria-hidden="true"></i><span>Clear</span></div>'}</div></section>`;
+      }).join('')}</div>
+    </section>`;
+  }
+
+  function serviceRequestInbox() {
+    const requests = state.serviceRequests || [];
+    const sourceLabel = source => ({ website: 'Website', residential_portal: 'Residential Portal', agent_fulfillment: 'Agent Fulfillment', commercial_portal: 'Commercial Portal' })[source] || 'Inbound request';
+    return `<div class="service-request-shell">${overviewHeader()}<section class="service-request-inbox" aria-labelledby="serviceRequestInboxTitle"><div class="service-request-inbox-head"><div><h2 id="serviceRequestInboxTitle">Inbox <span>${requests.length} new</span></h2><p>Review the request details, then accept it into active work.</p></div></div><div class="service-request-list">${requests.length ? requests.map(item => `<article class="service-request-row"><span class="service-request-edge ${item.priority === 'high' || item.priority === 'urgent' ? 'overdue' : 'new'}"></span><button class="service-request-identity" type="button" data-workflow-order="${esc(item._id)}"><span>${esc(item.requestReference || item.orderId)}</span><strong>${esc(item.customer?.name || 'Customer')}</strong><small>${esc(item.service || 'Service request')}</small></button><div class="service-request-meta"><span><i class="fas fa-map-marker-alt" aria-hidden="true"></i>${esc(item.customer?.address || 'Address not provided')}</span><span><i class="fas fa-inbox" aria-hidden="true"></i>${esc(sourceLabel(item.source))}</span><span class="priority-${esc(item.priority || 'medium')}">${esc(item.priority || 'medium')} priority</span></div><time datetime="${esc(item.createdAt || '')}" data-relative-time="${esc(item.createdAt || '')}">${relativeTime(item.createdAt)}</time><div class="service-request-actions"><button type="button" class="btn-secondary" data-workflow-order="${esc(item._id)}">Review</button><button type="button" class="btn-primary" data-service-accept="${esc(item._id)}">Accept request <i class="fas fa-arrow-right" aria-hidden="true"></i></button></div></article>`).join('') : '<div class="workflow-empty workflow-empty-illustrated"><span class="workflow-empty-art success"><i class="fas fa-check"></i></span><strong>Inbox is clear</strong><p>New service requests will appear here.</p></div>'}</div></section></div>`;
+  }
+
+  async function loadServiceRequests() {
+    const mount = document.getElementById('workflowOverviewMount');
+    if (mount) mount.innerHTML = '<div class="workflow-reference-loading"><div class="workflow-skeleton workflow-skeleton-header"></div><div class="workflow-skeleton workflow-skeleton-panel"></div></div>';
+    try {
+      state.serviceRequests = await window.APIService.getServiceRequestQueue();
+      if (!window.ServiceRequestsActive) return;
+      mount.innerHTML = serviceRequestInbox();
+      bindNavigation(mount);
+      updateRelativeTimes(mount);
+    } catch (error) {
+      mount.innerHTML = `<div class="workflow-empty"><i class="fas fa-exclamation-circle"></i><p>${esc(error.message || 'Unable to load service requests')}</p><button class="btn-primary" data-workflow-refresh>Retry</button></div>`;
+      bindNavigation(mount);
+    }
   }
 
   function employeeMarkup(item) {
@@ -160,24 +209,24 @@
     const attention = state.overview.attention || [];
     const recent = state.overview.recentActivity || [];
     const filterLabels = { all: 'All', overdue: 'Overdue', blocked: 'Blocked', unassigned: 'Unassigned' };
-    mount.innerHTML = `<div class="workflow-hub-shell workflow-reference-shell">${overviewHeader()}${metricCards()}${tabs(0)}
-      <div class="workflow-overview-grid">
+    mount.innerHTML = `<div class="workflow-hub-shell workflow-reference-shell">${overviewHeader()}${metricCards()}
+      <div class="workflow-overview-grid workflow-overview-priority">
         <section class="workflow-overview-panel workflow-attention-panel"><div class="workflow-panel-head"><div><h2><span class="workflow-panel-icon danger"><i class="fas fa-exclamation-triangle" aria-hidden="true"></i></span>Needs Attention</h2><p>Blocked, overdue, or waiting items that require action.</p></div><span class="workflow-attention-pill ${Number(state.overview.attentionCounts?.all || 0) ? '' : 'is-zero'}">${Number(state.overview.attentionCounts?.all || 0) ? `${Number(state.overview.attentionCounts.all)} items` : 'All clear'}</span></div>
           <div class="workflow-attention-filters" role="tablist" aria-label="Attention category">${Object.entries(filterLabels).map(([key, label]) => `<button type="button" role="tab" data-attention-filter="${key}" aria-selected="${state.overviewAttention === key}">${label}<span>${Number(state.overview.attentionCounts?.[key] || 0)}</span></button>`).join('')}</div>
-          <div class="workflow-attention-list">${attention.length ? attention.map(item => `<article class="workflow-queue-row workflow-reference-row"><div class="workflow-row-reference"><strong>${esc(item.requestReference || item.orderId)}</strong><time datetime="${esc(item.createdAt || item.updatedAt)}" data-relative-time="${esc(item.createdAt || item.updatedAt)}">${relativeTime(item.createdAt || item.updatedAt)}</time></div><div class="workflow-row-identity"><h3>${esc(item.customer?.name || 'Customer')}</h3><p>${esc(item.service || 'Service request')}</p></div><span class="workflow-stage-badge stage-${item.stage}">${esc(STAGES[item.stage - 1]?.short || `Stage ${item.stage}`)}</span><p class="workflow-primary-reason">${esc(item.primaryReason || item.reasons?.[0] || 'Review workflow item')}</p>${employeeMarkup(item)}<button class="btn-secondary workflow-row-action" data-workflow-open="${esc(item._id)}" data-stage="${item.stage}">${esc(item.nextAction?.label || 'Review')} <i class="fas fa-arrow-right" aria-hidden="true"></i></button></article>`).join('') : '<div class="workflow-empty workflow-empty-illustrated workflow-attention-empty"><span class="workflow-empty-art success" aria-hidden="true"><i class="fas fa-check"></i></span><strong>No matching items need attention</strong><p>Everything in this view is on track.</p></div>'}</div>
+          <div class="workflow-attention-list">${attention.length ? attention.map(item => `<article class="workflow-queue-row workflow-reference-row"><div class="workflow-row-reference"><strong>${esc(item.requestReference || item.orderId)}</strong><time datetime="${esc(item.createdAt || item.updatedAt)}" data-relative-time="${esc(item.createdAt || item.updatedAt)}">${relativeTime(item.createdAt || item.updatedAt)}</time></div><div class="workflow-row-identity"><h3>${esc(item.customer?.name || 'Customer')}</h3><p>${esc(item.service || 'Service request')}</p></div><span class="workflow-stage-badge stage-${item.stage}">${esc(STAGES[item.stage - 1]?.short || `Stage ${item.stage}`)}</span><p class="workflow-primary-reason">${esc(item.primaryReason || item.reasons?.[0] || 'Review workflow item')}</p>${employeeMarkup(item)}<button class="btn-secondary workflow-row-action" data-workflow-order="${esc(item._id)}">Review order <i class="fas fa-arrow-right" aria-hidden="true"></i></button></article>`).join('') : '<div class="workflow-empty workflow-empty-illustrated workflow-attention-empty"><span class="workflow-empty-art success" aria-hidden="true"><i class="fas fa-check"></i></span><strong>No matching items need attention</strong><p>Everything in this view is on track.</p></div>'}</div>
         </section>
-        <aside class="workflow-overview-panel workflow-activity-panel"><div class="workflow-panel-head"><div><h2><span class="workflow-panel-icon info"><i class="fas fa-wave-square" aria-hidden="true"></i></span>Recent Activity</h2><p>Latest updates across all stages.</p></div></div><div class="workflow-recent-list workflow-activity-list">${recent.length ? recent.map(item => `<button class="workflow-recent-item tone-${esc(item.tone || 'info')}" data-workflow-open="${esc(item.orderId)}" data-stage="${item.stage}" type="button"><span class="workflow-recent-content"><strong>${esc(item.label)}</strong><span class="workflow-activity-reference">${esc(item.requestReference || '')}</span><time datetime="${esc(item.occurredAt)}" data-relative-time="${esc(item.occurredAt)}">${relativeTime(item.occurredAt)}</time></span><span class="workflow-stage-badge stage-${item.stage}">${esc(STAGES[item.stage - 1]?.short || '')}</span></button>`).join('') : '<div class="workflow-empty workflow-empty-illustrated compact"><span class="workflow-empty-art"><i class="fas fa-calendar-check"></i></span><strong>No workflow activity yet.</strong><p>New activity will appear here.</p></div>'}</div></aside>
-      </div></div>`;
+      </div>${workflowBoard()}<details class="workflow-activity-drawer"><summary><span><i class="fas fa-history" aria-hidden="true"></i><strong>Recent activity</strong></span><small>Latest updates across all stages</small><i class="fas fa-chevron-down" aria-hidden="true"></i></summary><div class="workflow-recent-list workflow-activity-list">${recent.length ? recent.map(item => `<button class="workflow-recent-item tone-${esc(item.tone || 'info')}" data-workflow-order="${esc(item.orderId)}" type="button"><span class="workflow-recent-content"><strong>${esc(item.label)}</strong><span class="workflow-activity-reference">${esc(item.requestReference || '')}</span><time datetime="${esc(item.occurredAt)}" data-relative-time="${esc(item.occurredAt)}">${relativeTime(item.occurredAt)}</time></span><span class="workflow-stage-badge stage-${item.stage}">${esc(STAGES[item.stage - 1]?.short || '')}</span></button>`).join('') : '<div class="workflow-empty compact"><strong>No workflow activity yet.</strong></div>'}</div></details></div>`;
     bindNavigation(mount);
     updateRelativeTimes(mount);
   }
 
   async function loadOverview() {
+    if (window.ServiceRequestsActive) return loadServiceRequests();
     const workspace = window.ServiceRequestsActive ? 'service-requests' : 'workflow-center';
     if (state.loadingOverview === workspace) return;
     const requestId = state.overviewRequestId = (state.overviewRequestId || 0) + 1;
     const mount = document.getElementById('workflowOverviewMount');
-    if (mount && !state.overview) mount.innerHTML = `<div class="workflow-reference-loading" aria-label="Loading Workflow Center"><div class="workflow-skeleton workflow-skeleton-header"></div><div class="workflow-kpi-grid">${Array.from({ length: 5 }, () => '<div class="workflow-skeleton workflow-skeleton-kpi"></div>').join('')}</div><div class="workflow-skeleton workflow-skeleton-tabs"></div><div class="workflow-overview-grid"><div class="workflow-skeleton workflow-skeleton-panel"></div><div class="workflow-skeleton workflow-skeleton-panel"></div></div></div>`;
+    if (mount && !state.overview) mount.innerHTML = `<div class="workflow-reference-loading" aria-label="Loading Workflow Center"><div class="workflow-skeleton workflow-skeleton-header"></div><div class="workflow-kpi-grid workflow-kpi-compact">${Array.from({ length: 3 }, () => '<div class="workflow-skeleton workflow-skeleton-kpi"></div>').join('')}</div><div class="workflow-skeleton workflow-skeleton-panel"></div></div>`;
     state.loadingOverview = workspace;
     try {
       const overview = await window.APIService.getWorkflowOverview({ workspace, attention: state.overviewAttention, attentionLimit: 5, activityLimit: 8 });
@@ -199,6 +248,11 @@
   }
 
   function bindNavigation(root = document) {
+    root.querySelectorAll('[data-show-attention]').forEach(button => {
+      if (button.dataset.bound) return;
+      button.dataset.bound = 'true';
+      button.addEventListener('click', () => root.querySelector('.workflow-attention-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+    });
     root.querySelectorAll('[data-workflow-view]').forEach(button => {
       if (button.dataset.bound) return;
       button.dataset.bound = 'true';
@@ -211,6 +265,37 @@
       if (button.dataset.bound) return;
       button.dataset.bound = 'true';
       button.addEventListener('click', () => showView(Number(button.dataset.stage), button.dataset.workflowOpen));
+    });
+    root.querySelectorAll('[data-workflow-order]').forEach(button => {
+      if (button.dataset.bound) return;
+      button.dataset.bound = 'true';
+      button.addEventListener('click', async () => {
+        window.WorkflowStandaloneOrderOpen = true;
+        try { await window.showOrderDetail?.(button.dataset.workflowOrder, false, false, true); }
+        finally { window.WorkflowStandaloneOrderOpen = false; }
+      });
+    });
+    root.querySelectorAll('[data-service-accept]').forEach(button => {
+      if (button.dataset.bound) return;
+      button.dataset.bound = 'true';
+      button.addEventListener('click', async () => {
+        const accepted = await window.WorkflowDialog.confirm({
+          title: 'Accept this service request?',
+          message: 'The request will leave the inbox and move into Vendor & Customer Quotes in the Workflow Center.',
+          confirmLabel: 'Accept Request'
+        });
+        if (!accepted) return;
+        button.disabled = true;
+        try {
+          await window.APIService.acceptServiceRequest(button.dataset.serviceAccept);
+          window.showToast?.('Request accepted into Workflow Center.', 'success');
+          state.serviceRequests = null;
+          await loadServiceRequests();
+        } catch (error) {
+          window.showToast?.(error.message || 'Unable to accept request', 'error');
+          button.disabled = false;
+        }
+      });
     });
     root.querySelectorAll('[data-attention-filter]').forEach(button => {
       if (button.dataset.bound) return;
@@ -229,6 +314,7 @@
         button.disabled = true;
         button.classList.add('is-loading');
         state.overview = null;
+        state.serviceRequests = null;
         await loadOverview();
       });
     });
@@ -538,7 +624,7 @@
     const hash = location.hash;
     const service = hash.match(/^#service-requests\/(?:stage-(\d)(?:\/order\/([^/]+))?|overview)$/);
     const active = Boolean(service);
-    if (window.ServiceRequestsActive !== active) { window.ServiceRequestsActive = active; state.overview = null; state.filters = {}; window.APIService.clearCache(); }
+    if (window.ServiceRequestsActive !== active) { window.ServiceRequestsActive = active; state.overview = null; state.serviceRequests = null; state.filters = {}; window.APIService.clearCache(); }
     if (service) return { stage: Number(service[1] || 0), orderId: service[2] ? decodeURIComponent(service[2]) : '' };
     const modern = hash.match(/^#workflow-center\/(?:stage-(\d)(?:\/order\/([^/]+))?|overview)$/);
     if (modern) return { stage: Number(modern[1] || 0), orderId: modern[2] ? decodeURIComponent(modern[2]) : '' };
@@ -646,9 +732,40 @@
       await showView(2, orderId);
     } catch (error) { window.showToast?.(error.message || 'Unable to start quote collection', 'error'); }
   };
-  window.reviewResidentialVendorRequest = async orderId => { window.ServiceRequestsActive = true; state.overview = null; await showView(2, orderId); };
+  window.reviewResidentialVendorRequest = async orderId => {
+    try {
+      await window.APIService.acceptServiceRequest(orderId);
+      window.ServiceRequestsActive = false;
+      state.overview = null;
+      state.serviceRequests = null;
+      window.APIService.clearCache();
+      window.showToast?.('Request accepted into Workflow Center.', 'success');
+      await showView(2, orderId);
+    } catch (error) { window.showToast?.(error.message || 'Unable to accept request', 'error'); }
+  };
+  window.openWorkflowOverview = async () => {
+    window.ServiceRequestsActive = false;
+    state.overview = null;
+    state.serviceRequests = null;
+    window.APIService.clearCache();
+    await showView(0);
+  };
+  window.openWorkflowOrderStage = async (orderId, stage) => {
+    window.ServiceRequestsActive = false;
+    state.overview = null;
+    state.serviceRequests = null;
+    window.APIService.clearCache();
+    await showView(Number(stage), orderId);
+  };
+  window.openServiceRequestsInbox = async () => {
+    window.ServiceRequestsActive = true;
+    state.overview = null;
+    state.serviceRequests = null;
+    window.APIService.clearCache();
+    await showView(0);
+  };
   for (const [id, active] of [['serviceRequestsNav', true], ['workflowCenterNav', false]]) {
-    document.getElementById(id)?.addEventListener('click', event => { event.preventDefault(); event.stopImmediatePropagation(); window.ServiceRequestsActive = active; state.overview = null; state.filters = {}; window.APIService.clearCache(); showView(0); }, { capture: true });
+    document.getElementById(id)?.addEventListener('click', event => { event.preventDefault(); event.stopImmediatePropagation(); window.ServiceRequestsActive = active; state.overview = null; state.serviceRequests = null; state.filters = {}; window.APIService.clearCache(); showView(0); }, { capture: true });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 })();

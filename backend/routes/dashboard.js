@@ -350,25 +350,21 @@ function buildExecutiveInsights({
   };
 }
 
-router.get('/stats', authenticateToken, async (req, res) => {
-  try {
-    const topCustomersRange = parseDateRange(req.query.topStartDate, req.query.topEndDate);
-    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
-    const cacheKey = `${DASHBOARD_STATS_CACHE_VERSION}:top:${req.query.topStartDate || ''}:${req.query.topEndDate || ''}`;
-    const cached = forceRefresh ? null : getDashboardStatsCache(cacheKey);
-    if (cached) return res.json(cached);
+const inflightStats = new Map();
 
-    const now = new Date();
-    const currentMonthStart = startOfMonthMDT();
-    const nextMonthStart = addMonths(currentMonthStart, 1);
-    const previousMonthStart = addMonths(currentMonthStart, -1);
-    const sixMonthsStart = addMonths(currentMonthStart, -5);
-    const currentYearStart = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
-    const [noBidOrderIds, excludedPipelineStageIds] = await Promise.all([
-      getNoBidOrderIds(),
-      getExcludedPipelineStageIds()
-    ]);
-    const baseOrderMatch = orderMatch(noBidOrderIds);
+async function computeDashboardStats(query = {}) {
+  const topCustomersRange = parseDateRange(query.topStartDate, query.topEndDate);
+  const now = new Date();
+  const currentMonthStart = startOfMonthMDT();
+  const nextMonthStart = addMonths(currentMonthStart, 1);
+  const previousMonthStart = addMonths(currentMonthStart, -1);
+  const sixMonthsStart = addMonths(currentMonthStart, -5);
+  const currentYearStart = new Date(Date.UTC(now.getUTCFullYear(), 0, 1));
+  const [noBidOrderIds, excludedPipelineStageIds] = await Promise.all([
+    getNoBidOrderIds(),
+    getExcludedPipelineStageIds()
+  ]);
+  const baseOrderMatch = orderMatch(noBidOrderIds);
 
     const [
       orderTotals,
@@ -694,7 +690,7 @@ router.get('/stats', authenticateToken, async (req, res) => {
         .limit(1)
         .lean(),
       Order.find(baseOrderMatch)
-        .select('orderId amount vendorCost processingFee profit status priority pipelineStage orderType employee vendor createdAt updatedAt scheduleDate startDate endDate customer service')
+        .select('amount vendorCost processingFee profit status priority pipelineStage orderType employee createdAt updatedAt endDate')
         .lean(),
       PipelineRecord.aggregate([
         {
@@ -928,7 +924,36 @@ router.get('/stats', authenticateToken, async (req, res) => {
       }
     };
 
-    setDashboardStatsCache(cacheKey, payload);
+    return payload;
+}
+
+router.get('/stats', authenticateToken, async (req, res) => {
+  try {
+    const forceRefresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    const cacheKey = `${DASHBOARD_STATS_CACHE_VERSION}:top:${req.query.topStartDate || ''}:${req.query.topEndDate || ''}`;
+    if (!forceRefresh) {
+      const cached = getDashboardStatsCache(cacheKey);
+      if (cached) return res.json(cached);
+    }
+
+    // Single-flight deduplication: collapse concurrent stats queries into a single in-flight computation
+    if (inflightStats.has(cacheKey)) {
+      const payload = await inflightStats.get(cacheKey);
+      return res.json(payload);
+    }
+
+    const computePromise = (async () => {
+      try {
+        const payload = await computeDashboardStats(req.query);
+        setDashboardStatsCache(cacheKey, payload);
+        return payload;
+      } finally {
+        inflightStats.delete(cacheKey);
+      }
+    })();
+
+    inflightStats.set(cacheKey, computePromise);
+    const payload = await computePromise;
     res.json(payload);
   } catch (error) {
     console.error('Dashboard stats error:', error);

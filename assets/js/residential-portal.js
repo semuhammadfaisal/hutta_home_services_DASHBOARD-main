@@ -1227,7 +1227,7 @@
     try {
       const [detail, ordersPayload, schedulesPayload, invoicesPayload, passportResult, maintenanceResult, utilitiesResult, autopilotResult, homeRecords] = await Promise.all([
         window.APIService.getResidentialProperty(propertyId),
-        window.APIService.getResidentialOrders(`propertyId=${encodeURIComponent(propertyId)}&limit=100`),
+        window.APIService.getResidentialOrders(`propertyId=${encodeURIComponent(propertyId)}&limit=100&includeCompletion=true`),
         window.APIService.getResidentialSchedules(`propertyId=${encodeURIComponent(propertyId)}&limit=100`),
         window.APIService.getResidentialInvoices(`propertyId=${encodeURIComponent(propertyId)}&limit=100`),
         window.APIService.getResidentialPassport(propertyId).catch(() => ({ entries: [], documents: [] })),
@@ -1245,8 +1245,21 @@
       const schedules = list(schedulesPayload).sort((left, right) => new Date(right.proposedStart) - new Date(left.proposedStart));
       const orderIds = new Set(orders.map(order => safeId(order.id)));
       const invoices = list(invoicesPayload).filter(invoice => orderIds.has(safeId(invoice.orderId))).sort((left, right) => new Date(right.issuedAt || right.createdAt) - new Date(left.issuedAt || left.createdAt));
-      const completedDetailResults = await Promise.allSettled(completedOrders.slice(0, 25).map(order => window.APIService.getResidentialOrder(order.id)));
-      const completedDetails = completedDetailResults.filter(result => result.status === 'fulfilled').map(result => result.value);
+      // Fast path: completion details were batch-fetched with includeCompletion=true, eliminating up to 25 N+1 requests
+      const needsFallback = completedOrders.slice(0, 25).filter(o => !('completion' in o));
+      let fallbackMap = new Map();
+      if (needsFallback.length) {
+        const fallbackResults = await Promise.allSettled(needsFallback.map(order => window.APIService.getResidentialOrder(order.id)));
+        fallbackResults.forEach((res, i) => {
+          if (res.status === 'fulfilled' && res.value) {
+            fallbackMap.set(needsFallback[i].id, res.value);
+          }
+        });
+      }
+      const completedDetails = completedOrders.slice(0, 25).map(order => {
+        if (fallbackMap.has(order.id)) return fallbackMap.get(order.id);
+        return { order, completion: order.completion || null };
+      });
       elements.propertyDetailTitle.textContent = property?.label || 'Property details';
       elements.propertyDetailAddress.textContent = address(property);
       elements.propertyDetailStatus.textContent = titleCase(property?.status || 'active');

@@ -20,6 +20,9 @@ const attachmentSchema = new mongoose.Schema({
   archiveReason: String,
   restoredAt: Date,
   restoredBy: String,
+  version: { type: Number, min: 1, default: 1 },
+  replacesDocumentId: String,
+  replacedByDocumentId: String,
   complianceDocumentType: String,
   complianceDocumentLabel: String,
   portalDocumentType: { type: String, enum: ['inspection_report', 'supporting_photo', 'supporting_document'] }

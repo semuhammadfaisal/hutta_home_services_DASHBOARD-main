@@ -246,7 +246,14 @@
   window.addEventListener('online', () => { $('offlineBanner').hidden = true; showToast('Connection restored.'); }); window.addEventListener('offline', () => { $('offlineBanner').hidden = false; });
   el.organization.addEventListener('change', async () => { state.organizationId = el.organization.value; state.portfolioId = ''; state.workspace = { key:'',type:'',id:'',data:null,tab:'overview' }; location.hash='#overview'; await loadScope(); });
   el.portfolio.addEventListener('change', async () => { state.portfolioId = el.portfolio.value; state.workspace = { key:'',type:'',id:'',data:null,tab:'overview' }; location.hash='#properties'; await loadScope(); });
-  el.search.addEventListener('input', () => { state.search = el.search.value.trim().toLowerCase(); renderOverview(); renderProperties(); renderOrders(); renderActivity(); renderInvoices(); renderReports(); renderDocuments(); renderUsers(); renderWarranty(); renderNotifications(); });
+  let commercialSearchTimer = null;
+  el.search.addEventListener('input', () => {
+    clearTimeout(commercialSearchTimer);
+    commercialSearchTimer = setTimeout(() => {
+      state.search = el.search.value.trim().toLowerCase();
+      renderOverview(); renderProperties(); renderOrders(); renderActivity(); renderInvoices(); renderReports(); renderDocuments(); renderUsers(); renderWarranty(); renderNotifications();
+    }, 250);
+  });
   el.tierFilter.addEventListener('change', renderProperties); el.orderFilter.addEventListener('change', renderOrders); el.activityProperty.addEventListener('change',renderActivity);el.activityType.addEventListener('change',renderActivity);el.documentProperty.addEventListener('change',renderDocuments);el.documentSource.addEventListener('change',renderDocuments);el.warrantyStatus.addEventListener('change',renderWarranty);el.notificationFilter.addEventListener('change',renderNotifications);
   $('applyBillingFilters').addEventListener('click', async () => { try { await loadAuxiliary(); renderInvoices(); renderReports(); } catch (error) { showToast(error.message || 'Billing filters could not be applied.'); } });
   $('applyReportFilters').addEventListener('click', async () => { try { const response=await window.APIService.getCommercialReports(reportFilters());state.reports=response.data||[];renderReports(); } catch (error) { showToast(error.message || 'Report filters could not be applied.'); } });

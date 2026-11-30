@@ -973,7 +973,26 @@ router.get('/orders', async (req, res, next) => {
       Order.countDocuments(match),
       Order.find(match).populate('vendor', VENDOR_PUBLIC_FIELDS).sort({ createdAt: -1 }).skip(skip).limit(limit).lean()
     ]);
-    res.json({ data: orders.map(serializeOrder), pagination: pagination(total, page, limit) });
+    const includeCompletion = req.query.includeCompletion === 'true' || req.query.withCompletion === 'true';
+    let completionByOrderId = new Map();
+    if (includeCompletion && orders.length) {
+      const completions = await JobCompletion.find({
+        orderId: { $in: orders.map(o => o._id) },
+        status: { $ne: 'voided' }
+      }).lean();
+      completionByOrderId = new Map(completions.map(c => [String(c.orderId), serializeCompletion(c)]));
+    }
+
+    res.json({
+      data: orders.map(order => {
+        const serialized = serializeOrder(order);
+        if (includeCompletion) {
+          serialized.completion = completionByOrderId.get(String(order._id)) || null;
+        }
+        return serialized;
+      }),
+      pagination: pagination(total, page, limit)
+    });
   } catch (error) { next(error); }
 });
 

@@ -384,18 +384,19 @@ class APIService {
     async getResidentialReferrals() { return this.request('/residential/features/referrals'); }
     async getAgentProfile() { return this.request('/agent/me'); }
     async updateAgentProfile(payload) { return this.request('/agent/me', { method: 'PATCH', body: JSON.stringify(payload || {}) }); }
+    async updateAgentOnboarding(action) { return this.request('/agent/onboarding', { method: 'PATCH', body: JSON.stringify({ action }) }); }
     async getAgentOverview() { this.requestCache.delete('GET:/agent/overview'); return this.request('/agent/overview'); }
     async getAgentPortfolio() { return this.request('/agent/portfolio'); }
     async getAgentClients() { return this.request('/agent/clients'); }
     async getAgentProperties() { return this.request('/agent/properties'); }
     async getAgentTransactions() { return this.request('/agent/transactions'); }
-    async getAgentTransactionHistory() { return this.request('/agent/transaction-history'); }
+    async getAgentTransactionHistory({ cursor = '', limit = 50 } = {}) { return this.request(`/agent/transaction-history?limit=${encodeURIComponent(limit)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`); }
     async getAgentTransaction(transactionId) { return this.request(`/agent/transactions/${encodeURIComponent(transactionId)}`); }
     async getAgentTransactionOrders(transactionId) { return this.request(`/agent/transactions/${encodeURIComponent(transactionId)}/orders`); }
     async getAgentTransactionWorkspace(transactionId) { return this.request(`/agent/transactions/${encodeURIComponent(transactionId)}/workspace`); }
     async getAgentTransactionOnboarding(transactionId) { return this.request(`/agent/transactions/${encodeURIComponent(transactionId)}/onboarding`); }
     async remindAgentTransactionHomeowner(transactionId) { return this.request(`/agent/transactions/${encodeURIComponent(transactionId)}/onboarding/reminder`, { method: 'POST', body: '{}' }); }
-    async getAgentOrders() { return this.request('/agent/orders'); }
+    async getAgentOrders({ cursor = '', limit = 50 } = {}) { return this.request(`/agent/orders?limit=${encodeURIComponent(limit)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`); }
     async getAgentActivity(limit = 30) { return this.request(`/agent/activity?limit=${encodeURIComponent(limit)}`); }
     async getAgentReferrals() { return this.request('/agent/referrals'); }
     async getAgentNotifications() { return this.request('/agent/notifications'); }
@@ -407,14 +408,24 @@ class APIService {
     async acceptAgentInvitation(token) { return this.request('/agent/invitations/accept', { method: 'POST', body: JSON.stringify({ token }) }); }
     async getAgentRequestGuidance(transactionId, serviceCategory) { return this.request(`/agent/transactions/${encodeURIComponent(transactionId)}/request-guidance?serviceCategory=${encodeURIComponent(serviceCategory)}`); }
     async requestAgentAvailability(transactionId, slotId, orderId = '') { return this.request(`/agent/transactions/${encodeURIComponent(transactionId)}/availability-requests`, { method: 'POST', body: JSON.stringify({ slotId, orderId }) }); }
+    async cancelAgentAvailabilityRequest(requestId, reason = '') { return this.request(`/agent/availability-requests/${encodeURIComponent(requestId)}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }); }
     async createAgentRequest(transactionId, formData, idempotencyKey) { return this.requestForm(`/agent/transactions/${encodeURIComponent(transactionId)}/requests`, formData, 'POST', { 'Idempotency-Key': idempotencyKey }); }
     async uploadAgentTransactionDocument(transactionId, formData) { return this.requestForm(`/agent/transactions/${encodeURIComponent(transactionId)}/documents`, formData); }
+    async archiveAgentTransactionDocument(transactionId, documentId, reason = '') { return this.request(`/agent/transactions/${encodeURIComponent(transactionId)}/documents/${encodeURIComponent(documentId)}`, { method: 'DELETE', body: JSON.stringify({ reason }) }); }
     async getAgentDocumentExtraction(transactionId, documentId) { return this.request(`/agent/transactions/${encodeURIComponent(transactionId)}/documents/${encodeURIComponent(documentId)}/extraction`); }
     async reviewAgentDocumentExtraction(transactionId, documentId, items) { return this.request(`/agent/transactions/${encodeURIComponent(transactionId)}/documents/${encodeURIComponent(documentId)}/extraction/review`, { method: 'POST', body: JSON.stringify({ items }) }); }
+    async updateAgentClosingChecklist(transactionId, key, payload) { return this.request(`/agent/transactions/${encodeURIComponent(transactionId)}/checklist/${encodeURIComponent(key)}`, { method: 'PATCH', body: JSON.stringify(payload || {}) }); }
+    async createAgentRepairItem(transactionId, payload) { return this.request(`/agent/transactions/${encodeURIComponent(transactionId)}/repair-items`, { method: 'POST', body: JSON.stringify(payload || {}) }); }
+    async updateAgentRepairItem(transactionId, repairItemId, payload) { return this.request(`/agent/transactions/${encodeURIComponent(transactionId)}/repair-items/${encodeURIComponent(repairItemId)}`, { method: 'PATCH', body: JSON.stringify(payload || {}) }); }
+    async deleteAgentRepairItem(transactionId, repairItemId) { return this.request(`/agent/transactions/${encodeURIComponent(transactionId)}/repair-items/${encodeURIComponent(repairItemId)}`, { method: 'DELETE' }); }
+    async acknowledgeAgentTransactionRisk(transactionId) { return this.request(`/agent/transactions/${encodeURIComponent(transactionId)}/risks/acknowledge`, { method: 'POST', body: '{}' }); }
+    async requestAgentAccessExtension(transactionId, payload) { return this.request(`/agent/transactions/${encodeURIComponent(transactionId)}/access-extension-requests`, { method: 'POST', body: JSON.stringify(payload || {}) }); }
+    async cancelAgentAccessExtension(transactionId, requestId, reason = '') { return this.request(`/agent/transactions/${encodeURIComponent(transactionId)}/access-extension-requests/${encodeURIComponent(requestId)}/cancel`, { method: 'POST', body: JSON.stringify({ reason }) }); }
+    async updateAgentOrderRequest(orderId, payload) { return this.request(`/agent/orders/${encodeURIComponent(orderId)}/request`, { method: 'PATCH', body: JSON.stringify(payload || {}) }); }
     async getAgentTransactionPackage(transactionId) { return this.request(`/agent/transactions/${encodeURIComponent(transactionId)}/package`); }
     async getAgentMessages(orderId) { return this.request(`/agent/orders/${encodeURIComponent(orderId)}/messages`); }
     async sendAgentMessage(orderId, body) { return this.request(`/agent/orders/${encodeURIComponent(orderId)}/messages`, { method: 'POST', body: JSON.stringify({ body }) }); }
-    async getAgentClientInvitations({ cursor = '', limit = 50 } = {}) { return this.request(`/agent/client-invitations?limit=${encodeURIComponent(limit)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`); }
+    async getAgentClientInvitations({ cursor = '', status = '', limit = 50 } = {}) { return this.request(`/agent/client-invitations?limit=${encodeURIComponent(limit)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}${status && status !== 'all' ? `&status=${encodeURIComponent(status)}` : ''}`); }
     async getAgentClientInvitationProperties() { return this.request('/agent/client-invitation-properties'); }
     async createAgentClientInvitation(payload) { return this.request('/agent/client-invitations', { method: 'POST', body: JSON.stringify(payload || {}) }); }
     async resendAgentClientInvitation(invitationId) { return this.request(`/agent/client-invitations/${encodeURIComponent(invitationId)}/resend`, { method: 'POST', body: '{}' }); }
@@ -423,6 +434,7 @@ class APIService {
     async acceptAgentClientInvitation(token, payload) { return this.request('/residential/agent-invitations/accept', { method: 'POST', body: JSON.stringify({ ...(payload || {}), token }) }); }
     async getResidentialAgentAccess() { return this.request('/residential/agent-invitations/access'); }
     async revokeResidentialAgentAccess(transactionId, reason) { return this.request(`/residential/agent-invitations/transactions/${encodeURIComponent(transactionId)}/revoke`, { method: 'POST', body: JSON.stringify({ reason }) }); }
+    async decideResidentialAgentAccessExtension(transactionId, requestId, decision, decisionNote = '') { return this.request(`/residential/agent-invitations/transactions/${encodeURIComponent(transactionId)}/extension-requests/${encodeURIComponent(requestId)}/decision`, { method: 'POST', body: JSON.stringify({ decision, decisionNote }) }); }
     async getAgentAdminRequests() { this.requestCache.delete('GET:/agent-admin/requests'); return this.request('/agent-admin/requests'); }
     async advanceAgentAdminRequest(orderId) { return this.request(`/agent-admin/requests/${encodeURIComponent(orderId)}/advance`, { method: 'POST', body: '{}' }); }
     async getAgentAdminAgents() { this.requestCache.delete('GET:/agent-admin/agents'); return this.request('/agent-admin/agents'); }
@@ -596,7 +608,19 @@ class APIService {
     async sendIncomingQuoteInvitation(orderId, payload) {
         return this.request(`/incoming-quotes/orders/${orderId}/invitations`, { method: 'POST', body: JSON.stringify(payload) });
     }
-    async getServiceRequestQueue() { return this.request('/workflow-center/requests'); }
+    async getServiceRequestQueue() { return this.request('/workflow-center/requests?workspace=service-requests'); }
+    async acceptServiceRequest(orderId) {
+        try {
+            return await this.request(`/workflow-center/requests/${encodeURIComponent(orderId)}/accept`, { method: 'POST' });
+        } catch (error) {
+            const errorText = `${error?.message || ''} ${error?.data?.message || ''}`;
+            const missingRoute = error?.status === 404
+                && (/Cannot POST\s+\/api\/workflow-center\/requests\/[^/]+\/accept/i.test(errorText) || errorText.includes('Cannot POST'));
+            if (!missingRoute) throw error;
+            window.AppLogger?.warn('Service request accept route is unavailable; using the compatible quote-stage transition.');
+            return this.startIncomingQuotes(orderId);
+        }
+    }
     async reviewResidentialRequest(orderId, payload) { return this.request(`/incoming-quotes/orders/${encodeURIComponent(orderId)}/residential-review`, { method: 'POST', body: JSON.stringify(payload) }); }
 
     async getIncomingLeadCandidates(orderId) {
@@ -1226,6 +1250,14 @@ class APIService {
             throw new Error('Order ID is required to load the workflow journey');
         }
         return this.request(`/workflow-center/orders/${encodeURIComponent(orderId)}/journey`);
+    }
+
+    async moveWorkflowOrder(orderId, stage) {
+        if (!String(orderId || '').trim()) throw new Error('Order ID is required to move workflow stage');
+        return this.request(`/workflow-center/orders/${encodeURIComponent(orderId)}/move`, {
+            method: 'POST',
+            body: JSON.stringify({ stage: Number(stage) })
+        });
     }
 
     async reconcileWorkflowOrder(orderId) {

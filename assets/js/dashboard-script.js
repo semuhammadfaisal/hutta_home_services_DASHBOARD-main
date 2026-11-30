@@ -2456,15 +2456,27 @@ function addHoverEffects() {
 // Search functionality
 function initializeSearch() {
     const searchInput = document.querySelector('.search-box input');
+    if (!searchInput) return;
+    let timer = null;
     searchInput.addEventListener('input', function(e) {
-        const searchTerm = e.target.value.toLowerCase();
-        
-        // Simple search simulation
-        if (searchTerm.length > 2) {
-            window.AppLogger?.debug(`Searching for: ${searchTerm}`);
-            // In a real application, this would filter data
-        }
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+            const searchTerm = e.target.value.toLowerCase();
+            if (searchTerm.length > 2) {
+                window.AppLogger?.debug(`Searching for: ${searchTerm}`);
+            }
+        }, 250);
     });
+}
+
+function createDebounced(fn, delay = 250) {
+    let timer = null;
+    const debounced = function(...args) {
+        clearTimeout(timer);
+        timer = setTimeout(() => fn.apply(this, args), delay);
+    };
+    debounced.cancel = () => clearTimeout(timer);
+    return debounced;
 }
 
 function normalizeFilterValue(value) {
@@ -4335,11 +4347,23 @@ function openAssignedVendorProfile(vendorId) {
 
 async function showOrderDetail(orderId, fromPipeline = false, fromRecentActivity = false, fromWorkflow = false) {
     try {
+        if (window.WorkflowStandaloneOrderOpen) {
+            document.querySelector('#order-detail > .workflow-workspace-frame')?.remove();
+            document.querySelectorAll('.workflow-stage-section.is-workspace-open').forEach(section => section.classList.remove('is-workspace-open'));
+        }
         const order = await window.APIService.getOrder(orderId);
         currentDetailOrderId = order._id || order.id || orderId;
         window.currentDetailOrderData = order;
         const residentialHandoff = document.getElementById('residentialReviewVendorsButton');
-        if (residentialHandoff) residentialHandoff.hidden = !(order.source === 'residential_portal' && order.workflowStatus === 'request_received');
+        if (residentialHandoff) {
+            const next = workflowNextAction(order.workflowStatus);
+            residentialHandoff.hidden = !order.workflowStatus || !next;
+            residentialHandoff.innerHTML = next ? `${escapePaymentHtml(next.label)} <i class="fas fa-arrow-right" aria-hidden="true"></i>` : '';
+        }
+        const workflowMove = document.getElementById('orderWorkflowMove');
+        const workflowStageSelect = document.getElementById('orderWorkflowStageSelect');
+        if (workflowMove) workflowMove.hidden = !order.workflowStatus;
+        if (workflowStageSelect && order.workflowStatus) workflowStageSelect.value = String(workflowStageForStatus(order.workflowStatus));
         
         // If opened from pipeline, show modal instead of full page
         if (fromPipeline) {
@@ -4403,7 +4427,7 @@ async function showOrderDetail(orderId, fromPipeline = false, fromRecentActivity
         }
         
         // Store the source for back navigation
-        window.orderDetailSource = fromPipeline ? 'pipeline' : fromRecentActivity ? 'dashboard' : fromWorkflow ? 'workflow-center' : 'orders';
+        window.orderDetailSource = fromPipeline ? 'pipeline' : fromRecentActivity ? 'dashboard' : fromWorkflow ? (window.ServiceRequestsActive ? 'service-requests' : 'workflow-center') : 'orders';
 
         // Update back button text and function
         const backButton = document.querySelector('#order-detail .btn-secondary');
@@ -4422,11 +4446,9 @@ async function showOrderDetail(orderId, fromPipeline = false, fromRecentActivity
                     }
                 };
             } else if (fromWorkflow) {
-                backButton.innerHTML = '<i class="fas fa-arrow-left"></i> Back to Workflow Center';
-                backButton.onclick = () => {
-                    showSection('workflow-center');
-                    loadWorkflowCenter();
-                };
+                const serviceInbox = window.orderDetailSource === 'service-requests';
+                backButton.innerHTML = `<i class="fas fa-arrow-left"></i> Back to ${serviceInbox ? 'Service Requests' : 'Workflow Center'}`;
+                backButton.onclick = () => serviceInbox ? window.openServiceRequestsInbox?.() : window.openWorkflowOverview?.();
             } else {
                 backButton.innerHTML = '<i class="fas fa-arrow-left"></i> Back to Orders';
                 backButton.onclick = backToOrders;
@@ -4457,7 +4479,10 @@ async function showOrderDetail(orderId, fromPipeline = false, fromRecentActivity
         
         if (detailOrderId) detailOrderId.textContent = order.orderId || '#' + order._id.substring(0, 8).toUpperCase();
         if (detailOrderRequestReference) detailOrderRequestReference.textContent = order.requestReference || '-';
-        if (detailOrderSource) detailOrderSource.innerHTML = order.source === 'website' ? '<span class="order-source-badge"><i class="fas fa-globe"></i> Website</span>' : 'Manual';
+        if (detailOrderSource) {
+            const sourceLabels = { website: 'Website', manual: 'Manual', residential_portal: 'Residential Portal', agent_portal: 'Agent Portal', agent_fulfillment: 'Agent Fulfillment', commercial_portal: 'Commercial Portal' };
+            detailOrderSource.textContent = sourceLabels[order.source] || String(order.source || 'Unknown').replaceAll('_', ' ');
+        }
         if (detailOrderIntakeBanner) {
             const missing = [];
             if (order.missingData?.serviceCategory) missing.push('service category');
@@ -4535,11 +4560,96 @@ async function showOrderDetail(orderId, fromPipeline = false, fromRecentActivity
 
 function backToOrders() {
     currentDetailOrderId = null;
-    if (window.orderDetailSource === 'workflow-center') {
-        showSection('workflow-center');
-        loadWorkflowCenter();
+    if (window.orderDetailSource === 'workflow-center' || window.orderDetailSource === 'service-requests') {
+        window.orderDetailSource === 'service-requests' ? window.openServiceRequestsInbox?.() : window.openWorkflowOverview?.();
     } else {
         showSection('orders');
+    }
+}
+
+function workflowStageForStatus(status) {
+    const stages = {
+        request_received: 1,
+        quote_collection: 2,
+        vendor_selected: 3,
+        outgoing_quote_draft: 3,
+        quote_sent: 4,
+        quote_changes_requested: 4,
+        customer_approved: 5,
+        schedule_pending_vendor: 5,
+        schedule_changes_requested: 5,
+        scheduled: 6,
+        awaiting_customer_closeout: 6,
+        completed: 6,
+        closeout_issue_reported: 6
+    };
+    return stages[status] || 1;
+}
+
+function workflowNextAction(status) {
+    const stage = workflowStageForStatus(status);
+    const labels = {
+        request_received: 'Review & request vendor quotes',
+        quote_collection: 'Open vendor quote workspace',
+        vendor_selected: 'Prepare customer quote',
+        outgoing_quote_draft: 'Prepare customer quote',
+        quote_sent: 'Review customer approval',
+        quote_changes_requested: 'Review requested changes',
+        customer_approved: 'Schedule service',
+        schedule_pending_vendor: 'Review vendor schedule',
+        schedule_changes_requested: 'Review schedule changes',
+        scheduled: 'Open closeout & invoice',
+        awaiting_customer_closeout: 'Review customer closeout',
+        completed: 'Review completed order',
+        closeout_issue_reported: 'Resolve closeout issue'
+    };
+    return labels[status] ? { label: labels[status], stage } : null;
+}
+
+async function runOrderWorkflowNextAction() {
+    const order = window.currentDetailOrderData;
+    if (!order?._id || !order.workflowStatus) return;
+    try {
+        if (order.workflowStatus === 'request_received') {
+            const inboundSources = new Set(['website', 'residential_portal', 'agent_fulfillment', 'commercial_portal']);
+            if (inboundSources.has(order.source)) await window.APIService.acceptServiceRequest(order._id);
+            else await window.APIService.startIncomingQuotes(order._id);
+            window.showToast?.('Request moved into vendor quote collection.', 'success');
+            return window.openWorkflowOrderStage?.(order._id, 2);
+        }
+        const next = workflowNextAction(order.workflowStatus);
+        if (next) await window.openWorkflowOrderStage?.(order._id, next.stage);
+    } catch (error) {
+        window.showToast?.(error.message || 'Unable to continue this workflow', 'error');
+    }
+}
+
+async function moveCurrentOrderWorkflowStage() {
+    const order = window.currentDetailOrderData;
+    const select = document.getElementById('orderWorkflowStageSelect');
+    const button = document.getElementById('orderWorkflowMoveButton');
+    if (!order?._id || !select) return;
+    const stage = Number(select.value);
+    if (stage === workflowStageForStatus(order.workflowStatus)) {
+        showToast('This order is already in that workflow stage.', 'info');
+        return;
+    }
+    const label = select.selectedOptions[0]?.textContent || `stage ${stage}`;
+    const confirmed = window.WorkflowDialog
+        ? await window.WorkflowDialog.confirm({ title: `Move order to ${label}?`, message: 'The order and linked Pipeline record will move together. Required quotes, approvals, and schedules are checked before the move.', confirmLabel: 'Move Order' })
+        : window.confirm(`Move this order to ${label}?`);
+    if (!confirmed) return;
+    try {
+        setButtonLoading(button, true);
+        const result = await window.APIService.moveWorkflowOrder(order._id, stage);
+        if (result.sync) window.dispatchEvent(new CustomEvent('order:status-changed', { detail: result.sync }));
+        showToast(result.message || `Order moved to ${label}.`, 'success');
+        await showOrderDetail(order._id, false, false, true);
+    } catch (error) {
+        select.value = String(workflowStageForStatus(order.workflowStatus));
+        showToast(error.message || 'Unable to move this order', 'error');
+    } finally {
+        setButtonLoading(button, false);
     }
 }
 
@@ -4550,6 +4660,8 @@ function closeOrderDetailModal() {
 }
 
 window.showOrderDetail = showOrderDetail;
+window.moveCurrentOrderWorkflowStage = moveCurrentOrderWorkflowStage;
+window.runOrderWorkflowNextAction = runOrderWorkflowNextAction;
 window.backToOrders = backToOrders;
 window.editCurrentDetailOrder = function() {
     if (currentDetailOrderId) {
@@ -5749,6 +5861,7 @@ async function refreshPayments() {
 
 function renderPaymentsTable(payments) {
     const tbody = document.getElementById('paymentsTableBody');
+    if (!tbody) return;
     
     // Update stats
     updatePaymentStats(payments);
@@ -5766,7 +5879,7 @@ function renderPaymentsTable(payments) {
         return;
     }
     
-    tbody.innerHTML = payments.map(payment => {
+    const rowHtml = payment => {
         const paymentStatus = payment.status || 'pending';
         const paymentStatusClass = paymentStatus === 'bidding' ? 'status-neutral-payment' : `status-${paymentStatus}`;
         return `
@@ -5810,10 +5923,34 @@ function renderPaymentsTable(payments) {
             </td>
         </tr>
     `;
-    }).join('');
+    };
+
+    const CHUNK = 80;
+    if (payments.length <= CHUNK) {
+        tbody.innerHTML = payments.map(rowHtml).join('');
+        return;
+    }
+
+    tbody.innerHTML = '';
+    let idx = 0;
+    const pump = () => {
+        const slice = payments.slice(idx, idx + CHUNK);
+        tbody.insertAdjacentHTML('beforeend', slice.map(rowHtml).join(''));
+        idx += CHUNK;
+        if (idx < payments.length) {
+            requestAnimationFrame(pump);
+        }
+    };
+    pump();
 }
 
 let allPayments = [];
+let paymentFilterDebounceTimer = null;
+
+function filterPaymentsDebounced() {
+    clearTimeout(paymentFilterDebounceTimer);
+    paymentFilterDebounceTimer = setTimeout(filterPayments, 250);
+}
 
 function initializePaymentFilters() {
     if (window.__paymentFiltersInitialized) return;
@@ -5825,7 +5962,7 @@ function initializePaymentFilters() {
     const dateFilter = document.getElementById('paymentDateFilter');
 
     if (searchInput) {
-        searchInput.addEventListener('input', filterPayments);
+        searchInput.addEventListener('input', filterPaymentsDebounced);
     }
 
     if (statusFilter) {
@@ -7554,6 +7691,7 @@ async function refreshEmployees() {
 
 function renderEmployeesTable(employees) {
     const tbody = document.getElementById('employeesTableBody');
+    if (!tbody) return;
     
     // Update stats
     updateEmployeeStats(employees);
@@ -7571,9 +7709,8 @@ function renderEmployeesTable(employees) {
         return;
     }
     
-    tbody.innerHTML = employees.map(employee => {
+    const rowHtml = employee => {
         const employeeId = `#${employee._id.substring(0, 8).toUpperCase()}`;
-        
         return `
         <tr onclick="viewEmployee('${employee._id}')">
             <td>
@@ -7592,7 +7729,25 @@ function renderEmployeesTable(employees) {
             <td><span class="employee-date-cell">${employee.hireDate ? formatDisplayDate(employee.hireDate) : 'N/A'}</span></td>
         </tr>
     `;
-    }).join('');
+    };
+
+    const CHUNK = 80;
+    if (employees.length <= CHUNK) {
+        tbody.innerHTML = employees.map(rowHtml).join('');
+        return;
+    }
+
+    tbody.innerHTML = '';
+    let idx = 0;
+    const pump = () => {
+        const slice = employees.slice(idx, idx + CHUNK);
+        tbody.insertAdjacentHTML('beforeend', slice.map(rowHtml).join(''));
+        idx += CHUNK;
+        if (idx < employees.length) {
+            requestAnimationFrame(pump);
+        }
+    };
+    pump();
 }
 
 function updateEmployeeStats(employees) {
@@ -7607,6 +7762,12 @@ function updateEmployeeStats(employees) {
 }
 
 let allEmployees = [];
+let employeeFilterDebounceTimer = null;
+
+function filterEmployeesDebounced() {
+    clearTimeout(employeeFilterDebounceTimer);
+    employeeFilterDebounceTimer = setTimeout(filterEmployees, 250);
+}
 
 async function loadEmployeesSection() {
     try {
@@ -7635,7 +7796,7 @@ function initializeEmployeeFilters() {
     const statusFilter = document.getElementById('employeeStatusFilter');
     
     if (searchInput) {
-        searchInput.addEventListener('input', filterEmployees);
+        searchInput.addEventListener('input', filterEmployeesDebounced);
     }
     
     if (roleFilter) {
@@ -8704,6 +8865,7 @@ async function refreshVendors() {
 
 function renderVendorsTable(vendors) {
     const tbody = document.getElementById('vendorsTableBody');
+    if (!tbody) return;
     const visibleVendors = getOptimisticVendorList(vendors || [])
         .filter(vendor => !vendor.__optimisticVendorSave || vendorMatchesCurrentFilters(vendor));
     
@@ -8735,7 +8897,7 @@ function renderVendorsTable(vendors) {
         return dateB - dateA; // Newest first
     });
     
-    tbody.innerHTML = sortedVendors.map(vendor => {
+    const rowHtml = vendor => {
         const isPending = Boolean(vendor.__optimisticVendorSave);
         const vendorId = isPending && !vendor.__optimisticClientId?.startsWith(vendor._id || '')
             ? 'Pending'
@@ -8783,7 +8945,25 @@ function renderVendorsTable(vendors) {
             </td>
         </tr>
     `;
-    }).join('');
+    };
+
+    const CHUNK = 80;
+    if (sortedVendors.length <= CHUNK) {
+        tbody.innerHTML = sortedVendors.map(rowHtml).join('');
+        return;
+    }
+
+    tbody.innerHTML = '';
+    let idx = 0;
+    const pump = () => {
+        const slice = sortedVendors.slice(idx, idx + CHUNK);
+        tbody.insertAdjacentHTML('beforeend', slice.map(rowHtml).join(''));
+        idx += CHUNK;
+        if (idx < sortedVendors.length) {
+            requestAnimationFrame(pump);
+        }
+    };
+    pump();
 }
 
 function updateVendorStats(vendors) {
@@ -8799,6 +8979,12 @@ function updateVendorStats(vendors) {
 
 // Vendor search and filter functionality
 let allVendors = [];
+let vendorFilterDebounceTimer = null;
+
+function filterVendorsDebounced() {
+    clearTimeout(vendorFilterDebounceTimer);
+    vendorFilterDebounceTimer = setTimeout(filterVendors, 250);
+}
 
 async function loadVendorsSection() {
     try {
@@ -8828,7 +9014,7 @@ function initializeVendorFilters() {
     const statusFilter = document.getElementById('vendorStatusFilter');
     
     if (searchInput) {
-        searchInput.addEventListener('input', filterVendors);
+        searchInput.addEventListener('input', filterVendorsDebounced);
     }
     
     if (categoryFilter) {
@@ -9526,6 +9712,7 @@ async function refreshCustomers() {
 
 function renderCustomersTable(customers) {
     const tbody = document.getElementById('customersTableBody');
+    if (!tbody) return;
     
     // Update stats
     updateCustomerStats(customers);
@@ -9543,9 +9730,8 @@ function renderCustomersTable(customers) {
         return;
     }
     
-    tbody.innerHTML = customers.map(customer => {
+    const rowHtml = customer => {
         const customerId = `#${customer._id.substring(0, 8).toUpperCase()}`;
-        
         return `
         <tr onclick="viewCustomer('${customer._id}')">
             <td>
@@ -9564,7 +9750,25 @@ function renderCustomersTable(customers) {
             <td><span class="customer-orders-count">${customer.totalOrders || 0}</span></td>
         </tr>
     `;
-    }).join('');
+    };
+
+    const CHUNK = 80;
+    if (customers.length <= CHUNK) {
+        tbody.innerHTML = customers.map(rowHtml).join('');
+        return;
+    }
+
+    tbody.innerHTML = '';
+    let idx = 0;
+    const pump = () => {
+        const slice = customers.slice(idx, idx + CHUNK);
+        tbody.insertAdjacentHTML('beforeend', slice.map(rowHtml).join(''));
+        idx += CHUNK;
+        if (idx < customers.length) {
+            requestAnimationFrame(pump);
+        }
+    };
+    pump();
 }
 
 function updateCustomerStats(customers) {
@@ -9580,6 +9784,12 @@ function updateCustomerStats(customers) {
 
 // Customer search and filter functionality
 let allCustomers = [];
+let customerFilterDebounceTimer = null;
+
+function filterCustomersDebounced() {
+    clearTimeout(customerFilterDebounceTimer);
+    customerFilterDebounceTimer = setTimeout(filterCustomers, 250);
+}
 
 async function loadCustomersSection() {
     try {
@@ -9624,7 +9834,7 @@ function initializeCustomerFilters() {
     const statusFilter = document.getElementById('customerStatusFilter');
     
     if (searchInput) {
-        searchInput.addEventListener('input', filterCustomers);
+        searchInput.addEventListener('input', filterCustomersDebounced);
     }
     
     if (typeFilter) {
@@ -9853,8 +10063,12 @@ function initializeServiceSuggestions() {
     if (!input || !panel || serviceSuggestionsInitialized) return;
     serviceSuggestionsInitialized = true;
 
+    let suggestTimer = null;
     input.addEventListener('focus', () => renderServiceSuggestions(input.value));
-    input.addEventListener('input', () => renderServiceSuggestions(input.value));
+    input.addEventListener('input', () => {
+        clearTimeout(suggestTimer);
+        suggestTimer = setTimeout(() => renderServiceSuggestions(input.value), 120);
+    });
     input.addEventListener('keydown', event => {
         const panelOpen = panel.classList.contains('show');
         if (!panelOpen && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
@@ -9906,7 +10120,7 @@ function renderWorkflowCenter(intakes) {
     document.getElementById('workflowTotalCount').textContent = rows.length.toLocaleString();
     document.getElementById('workflowReviewCount').textContent = reviewCount.toLocaleString();
     document.getElementById('workflowEmailIssueCount').textContent = emailIssueCount.toLocaleString();
-    const navBadge = document.getElementById('workflowNavBadge');
+    const navBadge = document.getElementById('workflowHubNavBadge');
     if (navBadge) {
         navBadge.textContent = rows.length.toLocaleString();
         navBadge.hidden = rows.length === 0;

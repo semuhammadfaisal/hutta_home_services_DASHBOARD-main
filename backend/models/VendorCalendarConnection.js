@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 
 const schema = new mongoose.Schema({
   vendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', required: true, index: true },
-  provider: { type: String, enum: ['manual', 'generic_json'], default: 'manual' },
+  provider: { type: String, enum: ['manual', 'generic_json', 'google_calendar', 'microsoft_graph'], default: 'manual' },
   externalCalendarId: { type: String, trim: true, maxlength: 240 },
   credentialKey: { type: String, trim: true, maxlength: 80 },
   status: { type: String, enum: ['active', 'error', 'disabled'], default: 'active', index: true },

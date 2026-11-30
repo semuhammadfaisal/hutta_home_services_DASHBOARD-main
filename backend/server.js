@@ -143,6 +143,17 @@ app.get('/api/health', async (req, res) => {
   res.json(payload);
 });
 
+app.get('/api/health/ready', async (_req, res) => {
+  try {
+    if (mongoose.connection.readyState !== 1) throw new Error('database disconnected');
+    const started = Date.now(); await mongoose.connection.db.admin().ping();
+    const latencyMs = Date.now() - started; const ready = latencyMs < Number(process.env.READINESS_DB_MAX_MS || 1500);
+    res.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'degraded', database: 'connected', latencyMs });
+  } catch {
+    res.status(503).json({ status: 'not_ready', database: 'disconnected' });
+  }
+});
+
 // API Routes with error handling
 try {
   // Explicit public API allowlist. Protected endpoints inside these mixed routers
@@ -196,11 +207,16 @@ try {
 }
 
 const staticOptions = {
+  maxAge: '1d',
   setHeaders: (res, filePath) => {
     if (filePath.endsWith('.js')) {
       res.setHeader('Content-Type', 'application/javascript');
+      res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=3600');
     } else if (filePath.endsWith('.css')) {
       res.setHeader('Content-Type', 'text/css');
+      res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=3600');
+    } else if (/\.(png|jpg|jpeg|gif|webp|svg|ico|woff2?|ttf|eot)$/i.test(filePath)) {
+      res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
     } else if (filePath.endsWith('.html')) {
       res.setHeader('Content-Type', 'text/html');
     }
@@ -344,7 +360,15 @@ app.get('/manifest.webmanifest', (_req, res) => {
   res.type('application/manifest+json');
   res.sendFile(path.join(__dirname, '../manifest.webmanifest'));
 });
-app.get('/sw.js', (_req, res) => res.sendFile(path.join(__dirname, '../sw.js')));
+app.get('/sw.js', (_req, res) => {
+  res.set({
+    'Content-Type': 'application/javascript',
+    'Cache-Control': 'no-cache, no-store, must-revalidate',
+    Pragma: 'no-cache',
+    Expires: '0'
+  });
+  res.sendFile(path.join(__dirname, '../sw.js'));
+});
 app.get('/favicon.ico', (_req, res) => res.sendFile(path.join(__dirname, '../favicon.ico')));
 
 // Serve index.html for root
@@ -394,15 +418,40 @@ process.once('SIGTERM', () => residentialAutopilotWorker.stop());
 process.once('SIGINT', () => residentialAutopilotWorker.stop());
 process.once('SIGTERM', () => agentNotificationWorker.stop());
 process.once('SIGINT', () => agentNotificationWorker.stop());
+
+async function ensureCoreIndexes() {
+  const models = [
+    require('./models/AuthSession'),
+    require('./models/User'),
+    require('./models/Notification'),
+    require('./models/PipelineRecord'),
+    require('./models/Stage'),
+    require('./models/Payment'),
+    require('./models/Order'),
+    require('./models/Customer'),
+    require('./models/Vendor'),
+    require('./models/Employee')
+  ];
+  try {
+    await Promise.all(models.map(model => model.createIndexes().catch(err => {
+      console.warn(`[index] Warning verifying indexes for ${model.modelName}:`, err?.message || err);
+    })));
+    console.log(' Core database indexes verified');
+  } catch (error) {
+    console.warn('[index] Core index verification non-fatal warning:', error?.message || error);
+  }
+}
+
 async function startServer() {
   try {
     await mongoose.connect(process.env.MONGODB_URI, {
       autoIndex: false,
       serverSelectionTimeoutMS: 5000,
-      maxPoolSize: parseInt(process.env.MONGODB_MAX_POOL_SIZE || '10', 10),
-      minPoolSize: parseInt(process.env.MONGODB_MIN_POOL_SIZE || '0', 10)
+      maxPoolSize: parseInt(process.env.MONGODB_MAX_POOL_SIZE || '30', 10),
+      minPoolSize: parseInt(process.env.MONGODB_MIN_POOL_SIZE || '5', 10)
     });
     console.log(' MongoDB Connected');
+    await ensureCoreIndexes();
     
     app.listen(PORT, '0.0.0.0', () => {
       console.log(' Server running on port', PORT);

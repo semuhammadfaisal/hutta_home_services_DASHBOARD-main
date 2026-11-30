@@ -16,6 +16,9 @@ const JobCompletion = require('../models/JobCompletion');
 const JobSchedule = require('../models/JobSchedule');
 const Notification = require('../models/Notification');
 const Order = require('../models/Order');
+const PortalSyncEvent = require('../models/PortalSyncEvent');
+const PropertyMembership = require('../models/PropertyMembership');
+const RealEstateTransaction = require('../models/RealEstateTransaction');
 const QuoteInvitation = require('../models/QuoteInvitation');
 const SecurityAuditEvent = require('../models/SecurityAuditEvent');
 const User = require('../models/User');
@@ -37,6 +40,7 @@ const { nextWorkOrderReference, scheduleSnapshotHash, workOrderSnapshotHash } = 
 const { expirationWarnings, findAssignment, redactContact, serializeAssignment, transition } = require('../utils/vendorAssignments');
 const { normalizeInvoiceLines, normalizeInvoiceNumber, serializeVendorInvoice } = require('../utils/vendorBilling');
 const { summary: vendorPerformanceSummary } = require('../utils/vendorPerformance');
+const { markPortalEventDelivered, openEventStream, publishPortalEvent, serializePortalEvent } = require('../utils/portalIntegration');
 
 const router = express.Router();
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
@@ -130,6 +134,26 @@ async function notifyStaff(title, message, metadata) {
   if (users.length) await Notification.insertMany(users.map(user => ({ userId: user._id, title, message, type: 'order', priority: 'high', actionUrl: '#incoming-quotes', metadata })));
 }
 
+async function publishVendorOrderUpdate(req, scoped, eventType, title, message, payload = {}, dedupeKey = '') {
+  const transactionId = scoped.order.transactionId || scoped.order.residentialRequest?.transactionId;
+  const transaction = transactionId ? await RealEstateTransaction.findById(transactionId).select('agentUserId customerId propertyId status accessEndsAt').lean() : null;
+  const owners = await PropertyMembership.find({ customerId: scoped.order.customerId, propertyId: scoped.order.propertyId, relationship: 'owner', status: 'active' }).select('userId').lean();
+  const recipients = [...new Set([...owners.map(item => String(item.userId)), ...(transaction?.agentUserId ? [String(transaction.agentUserId)] : [])])];
+  await Promise.all([
+    publishPortalEvent({ eventType, sourcePortal: 'vendor', targetPortals: ['crm', 'agent', 'residential'], transactionId, orderId: scoped.order._id, customerId: scoped.order.customerId, propertyId: scoped.order.propertyId, actorUserId: req.user.userId, dedupeKey, payload: { assignmentId: String(scoped.assignment._id), vendorName: req.vendorRecord.name, ...payload } }),
+    ...recipients.map(userId => Notification.create({ userId, title, message, type: 'order', priority: 'medium', actionUrl: transaction?.agentUserId && userId === String(transaction.agentUserId) ? '#requests' : '#home', metadata: { transactionId, orderId: scoped.order._id, assignmentId: scoped.assignment._id } }))
+  ]);
+}
+
+router.get('/events', requireVendorPermission('assignments'), async (req, res) => {
+  openEventStream(res); let closed = false; let lastEventId = '';
+  const send = async () => {
+    if (closed) return;
+    try { const orderIds = await Order.find({ 'vendorAssignments.vendor': req.vendorRecord._id }).distinct('_id'); const event = orderIds.length ? await PortalSyncEvent.findOne({ targetPortals: 'vendor', orderId: { $in: orderIds } }).sort({ occurredAt: -1 }).lean() : null; if (event && String(event._id) !== lastEventId) { lastEventId = String(event._id); res.write(`event: portal-sync\ndata: ${JSON.stringify(serializePortalEvent(event))}\n\n`); await markPortalEventDelivered(event.eventId, 'vendor'); } else res.write(`: keep-alive ${Date.now()}\n\n`); } catch { res.write('event: portal-error\ndata: {}\n\n'); }
+  };
+  await send(); const timer = setInterval(send, 10000); timer.unref?.(); req.on('close', () => { closed = true; clearInterval(timer); });
+});
+
 async function scopedLead(req, statuses = ['accepted_to_bid']) {
   if (!mongoose.Types.ObjectId.isValid(req.params.invitationId)) return null;
   const query = { _id: req.params.invitationId, vendorId: req.vendorRecord._id, responseRequired: true, status: { $in: statuses } };
@@ -208,7 +232,7 @@ router.patch('/assignments/:assignmentId/status', requireVendorPermission('assig
     if (!['en_route', 'in_progress'].includes(nextStatus)) return res.status(400).json({ message: 'Vendors may update an assignment only to en route or in progress' });
     if (scoped.assignment.status === nextStatus) return res.json({ assignment: serializeAssignment(scoped.order, scoped.assignment) });
     transition(scoped.assignment, nextStatus, { type: 'vendor', id: req.user.userId }, clean(req.body.note, 500)); await scoped.order.save();
-    await SecurityAuditEvent.create({ action: `vendor_assignment_${nextStatus}`, userId: req.user.userId, userEmail: req.user.email, entityType: 'VendorAssignment', entityId: String(scoped.assignment._id), ipAddress: req.ip, userAgent: req.get('user-agent'), metadata: { orderId: scoped.order._id, vendorId: req.vendorRecord._id } });
+    await Promise.all([SecurityAuditEvent.create({ action: `vendor_assignment_${nextStatus}`, userId: req.user.userId, userEmail: req.user.email, entityType: 'VendorAssignment', entityId: String(scoped.assignment._id), ipAddress: req.ip, userAgent: req.get('user-agent'), metadata: { orderId: scoped.order._id, vendorId: req.vendorRecord._id } }), publishVendorOrderUpdate(req, scoped, 'vendor_assignment_status_changed', 'Service visit status updated', `${req.vendorRecord.name} marked ${scoped.order.orderId} ${nextStatus.replaceAll('_', ' ')}.`, { status: nextStatus }, `vendor-status:${scoped.assignment._id}:${nextStatus}`)]);
     res.json({ assignment: serializeAssignment(scoped.order, scoped.assignment) });
   } catch (error) { next(error); }
 });
@@ -218,7 +242,7 @@ router.post('/assignments/:assignmentId/messages', requireVendorPermission('assi
     const scoped = await scopedAssignment(req); if (!scoped) return res.status(404).json({ message: 'Assignment not found' });
     const body = redactContact(clean(req.body.body, 3000)); if (!body) return res.status(400).json({ message: 'Message is required' });
     const message = await VendorAssignmentMessage.create({ assignmentId: scoped.assignment._id, orderId: scoped.order._id, vendorId: req.vendorRecord._id, senderType: 'vendor', senderUserId: req.user.userId, body });
-    await Promise.all([notifyStaff('Vendor assignment message', `${req.vendorRecord.name} sent a message for ${scoped.order.orderId}.`, { orderId: scoped.order._id, assignmentId: scoped.assignment._id, vendorId: req.vendorRecord._id }), SecurityAuditEvent.create({ action: 'vendor_assignment_message_sent', userId: req.user.userId, userEmail: req.user.email, entityType: 'VendorAssignment', entityId: String(scoped.assignment._id), ipAddress: req.ip, userAgent: req.get('user-agent'), metadata: { orderId: scoped.order._id, vendorId: req.vendorRecord._id, messageId: message._id } })]);
+    await Promise.all([notifyStaff('Vendor assignment message', `${req.vendorRecord.name} sent a message for ${scoped.order.orderId}.`, { orderId: scoped.order._id, assignmentId: scoped.assignment._id, vendorId: req.vendorRecord._id }), SecurityAuditEvent.create({ action: 'vendor_assignment_message_sent', userId: req.user.userId, userEmail: req.user.email, entityType: 'VendorAssignment', entityId: String(scoped.assignment._id), ipAddress: req.ip, userAgent: req.get('user-agent'), metadata: { orderId: scoped.order._id, vendorId: req.vendorRecord._id, messageId: message._id } }), publishVendorOrderUpdate(req, scoped, 'vendor_message_sent', 'Service professional sent an update', `A service professional sent an update for ${scoped.order.orderId}.`, { messageId: String(message._id), senderType: 'vendor' }, `vendor-message:${message._id}`)]);
     res.status(201).json({ message: { id: String(message._id), sender: 'Your team', body: message.body, sentAt: message.createdAt } });
   } catch (error) { next(error); }
 });
@@ -236,7 +260,7 @@ router.post('/assignments/:assignmentId/completion', requireVendorPermission('as
     const before = await saveAssignmentPhotos(beforeFiles, completion, 'before', req.user); const after = await saveAssignmentPhotos(afterFiles, completion, 'after', req.user);
     completion.status = 'completed'; completion.source = 'vendor'; completion.completionNotes = notes; completion.beforePhotos = before; completion.afterPhotos = after; completion.completedAt = new Date(); completion.vendorEnteredName = clean(req.body.vendorEnteredName, 160) || req.vendorRecord.name; completion.completedBy = req.user.userId; completion.completedByEmail = req.user.email; completion.history.push({ action: 'assignment_completion_submitted', actorType: 'vendor', actorId: req.user.userId, actorEmail: req.user.email }); await completion.save();
     transition(scoped.assignment, 'completion_submitted', { type: 'vendor', id: req.user.userId }, `Completion ${completion.completionReference} submitted`); await scoped.order.save();
-    await Promise.all([notifyStaff('Vendor completion submitted', `${req.vendorRecord.name} submitted completion evidence for ${scoped.order.orderId}.`, { orderId: scoped.order._id, assignmentId: scoped.assignment._id, jobCompletionId: completion._id, vendorId: req.vendorRecord._id }), SecurityAuditEvent.create({ action: 'vendor_assignment_completion_submitted', userId: req.user.userId, userEmail: req.user.email, entityType: 'VendorAssignment', entityId: String(scoped.assignment._id), ipAddress: req.ip, userAgent: req.get('user-agent'), metadata: { orderId: scoped.order._id, vendorId: req.vendorRecord._id, jobCompletionId: completion._id, beforePhotoCount: before.length, afterPhotoCount: after.length } })]);
+    await Promise.all([notifyStaff('Vendor completion submitted', `${req.vendorRecord.name} submitted completion evidence for ${scoped.order.orderId}.`, { orderId: scoped.order._id, assignmentId: scoped.assignment._id, jobCompletionId: completion._id, vendorId: req.vendorRecord._id }), SecurityAuditEvent.create({ action: 'vendor_assignment_completion_submitted', userId: req.user.userId, userEmail: req.user.email, entityType: 'VendorAssignment', entityId: String(scoped.assignment._id), ipAddress: req.ip, userAgent: req.get('user-agent'), metadata: { orderId: scoped.order._id, vendorId: req.vendorRecord._id, jobCompletionId: completion._id, beforePhotoCount: before.length, afterPhotoCount: after.length } }), publishVendorOrderUpdate(req, scoped, 'vendor_completion_submitted', 'Completion evidence submitted', `${req.vendorRecord.name} submitted completion evidence for ${scoped.order.orderId}.`, { completionId: String(completion._id), status: completion.status }, `vendor-completion:${completion._id}`)]);
     res.status(201).json({ completion: { id: String(completion._id), reference: completion.completionReference, status: completion.status, completedAt: completion.completedAt }, internalReview: true });
   } catch (error) { next(error); }
 });

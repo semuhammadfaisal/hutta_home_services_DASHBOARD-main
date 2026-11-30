@@ -1,5 +1,5 @@
 document.addEventListener('DOMContentLoaded', async () => {
-  const api = window.APIService; const content = document.getElementById('content'); const loading = document.getElementById('loading'); const errorState = document.getElementById('error'); let model; const estimateDrafts = new Map();
+  const api = window.APIService; const content = document.getElementById('content'); const loading = document.getElementById('loading'); const errorState = document.getElementById('error'); let model; let syncEvents; let lastSyncRefresh = 0; const estimateDrafts = new Map();
   const escapeHtml = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
   const toast = (message, error = false) => { const node = document.getElementById('toast'); node.textContent = message; node.classList.toggle('error', error); node.hidden = false; setTimeout(() => { node.hidden = true; }, 4000); };
   const labels = { agreement: 'Agreement e-signed', w9: 'W-9 secured', coi: 'Insurance certificate', additional_insured: 'Additional insured', workers_comp: 'Workers compensation', stripe_connect: 'Stripe Connect', roc_license: 'ROC license' };
@@ -99,6 +99,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   async function refreshAssignments() { const result = await api.getVendorAssignments(); model.assignments = result.assignments || []; model.complianceWarnings = result.complianceWarnings || []; renderAssignments(model.assignments, model.complianceWarnings); renderOverview(model); applyRouteFilters(); markUpdated(); }
   async function refreshInvoices() { const result = await api.getVendorInvoices(); model.invoices = result.invoices || []; renderInvoices(model.invoices); renderOverview(model); markUpdated(); }
   async function refreshPerformance() { const result = await api.getVendorPerformance(); model.performance = result.performance; model.reminders = result.reminders || []; renderPerformance(model.performance, model.reminders); renderOverview(model); markUpdated(); }
+  function connectPortalSync() { if (!window.EventSource || syncEvents) return; syncEvents = new EventSource('/api/vendor-portal/events'); syncEvents.addEventListener('portal-sync', event => { if (Date.now() - lastSyncRefresh < 1200) return; lastSyncRefresh = Date.now(); let update = {}; try { update = JSON.parse(event.data || '{}'); } catch {} const tasks = [refreshAssignments(), refreshLeads(), refreshPerformance()]; if (model.membership?.permissions?.invoices && /invoice|payment/.test(update.eventType || '')) tasks.push(refreshInvoices()); Promise.allSettled(tasks).then(() => toast('Workspace updated from SMPLfix.')); }); syncEvents.onerror = () => {}; }
   async function mutate(action, success) { try { const result = await action(); render({ ...model, vendor: result.vendor || model.vendor }); toast(success); } catch (cause) { toast(cause.message || 'Update failed', true); } }
   try {
     const session = await api.getSession();
@@ -119,14 +120,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (invoiceResult.status === 'rejected') document.getElementById('invoiceList').innerHTML = sectionMessage(invoiceResult.reason?.message);
     if (performanceResult.status === 'rejected') document.getElementById('performanceSummary').innerHTML = sectionMessage(performanceResult.reason?.message);
     if (teamResult.status === 'rejected') document.getElementById('teamList').innerHTML = sectionMessage(teamResult.reason?.message);
-    loading.hidden = true; content.hidden = false; markUpdated();
+    loading.hidden = true; content.hidden = false; markUpdated(); connectPortalSync();
   }
   catch (cause) { loading.hidden = true; errorState.textContent = cause.message || 'Vendor workspace could not be opened.'; errorState.hidden = false; return; }
+  let filterDebounceTimer = null;
+  const applyRouteFiltersDebounced = () => {
+    clearTimeout(filterDebounceTimer);
+    filterDebounceTimer = setTimeout(applyRouteFilters, 200);
+  };
   window.addEventListener('vendorroutechange', applyRouteFilters);
-  document.getElementById('assignmentSearch').addEventListener('input', applyRouteFilters);
+  document.getElementById('assignmentSearch').addEventListener('input', applyRouteFiltersDebounced);
   document.getElementById('assignmentStatus').addEventListener('change', applyRouteFilters);
   document.getElementById('assignmentLane').addEventListener('change', applyRouteFilters);
-  document.getElementById('opportunitySearch').addEventListener('input', applyRouteFilters);
+  document.getElementById('opportunitySearch').addEventListener('input', applyRouteFiltersDebounced);
   document.getElementById('opportunityStatus').addEventListener('change', applyRouteFilters);
   document.getElementById('documentFilter').addEventListener('change', applyRouteFilters);
   document.getElementById('vendorSearch').addEventListener('input', event => {
@@ -134,7 +140,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const target = state.route === 'opportunities' ? document.getElementById('opportunitySearch') : document.getElementById('assignmentSearch');
     target.value = event.target.value;
     if (!['assignments', 'opportunities'].includes(state.route) && event.target.value.trim()) location.hash = '#assignments';
-    applyRouteFilters();
+    applyRouteFiltersDebounced();
   });
   document.getElementById('refreshPortal').addEventListener('click', async event => {
     event.currentTarget.disabled = true;

@@ -9,6 +9,7 @@ const Customer = require('../models/Customer');
 const EmailOutbox = require('../models/EmailOutbox');
 const Order = require('../models/Order');
 const PortalActivity = require('../models/PortalActivity');
+const PortalSyncEvent = require('../models/PortalSyncEvent');
 const Property = require('../models/Property');
 const PropertyMembership = require('../models/PropertyMembership');
 const ResidentialAccountProfile = require('../models/ResidentialAccountProfile');
@@ -22,6 +23,7 @@ const { invalidateDashboardStatsCache } = require('../utils/dashboardStatsCache'
 const { buildNote, syncLegacyNotes } = require('../utils/notes');
 const { parseResidentialAccount, serializeResidentialAccount, syncCustomerFromResidentialAccount } = require('../utils/residentialAccount');
 const { activeAutopilotOrder, addMonths, createAutopilotRequest } = require('../utils/residentialAutopilot');
+const { markPortalEventDelivered, openEventStream, publishPortalEvent, serializePortalEvent } = require('../utils/portalIntegration');
 
 const router = express.Router();
 const AUTOPILOT_CONSENT = 'I authorize SMPLfix to automatically approve enabled maintenance services up to the selected per-service threshold. I can disable or change this authorization at any time.';
@@ -294,6 +296,14 @@ router.get('/properties/:propertyId/utilities', async (req, res, next) => { try 
 router.post('/properties/:propertyId/utilities', writes, async (req, res, next) => { try { const found = await scopedProperty(req, res, 'manageProperty'); if (!found) return; const start = new Date(req.body?.periodStart); const end = new Date(req.body?.periodEnd); const usage = Number(req.body?.usage); const cost = req.body?.cost === '' || req.body?.cost == null ? undefined : Number(req.body.cost); const allowedUnits = { electricity: 'kWh', water: 'gallons', gas: 'therms' }; const utilityType = text(req.body?.utilityType, 20); if (!allowedUnits[utilityType] || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start >= end || !Number.isFinite(usage) || usage < 0 || usage > 100000000 || (cost !== undefined && (!Number.isFinite(cost) || cost < 0 || cost > 1000000))) return res.status(400).json({ message: 'Enter a valid utility type, period, usage, and bill amount' }); const reading = await ResidentialUtilityReading.create({ propertyId: found.property._id, customerId: found.membership.customerId, enteredBy: req.user.userId, utilityType, periodStart: start, periodEnd: end, usage, unit: allowedUnits[utilityType], cost, notes: text(req.body?.notes, 500) }); await activity(req, found, 'utility_reading_added', 'Utility reading added', `${utilityType}: ${usage} ${allowedUnits[utilityType]}`); res.status(201).json({ reading: { id: String(reading._id), utilityType, periodStart: start, periodEnd: end, usage, unit: allowedUnits[utilityType], cost: reading.cost, notes: reading.notes } }); } catch (error) { next(error); } });
 
 router.get('/orders/:orderId/messages', async (req, res, next) => { try { const found = await scopedOrder(req, res); if (!found) return; const messages = await ResidentialMessage.find({ orderId: found.order._id, propertyId: found.property._id, status: 'sent' }).sort({ createdAt: 1 }).limit(200).lean(); res.json({ data: messages.map(item => ({ id: String(item._id), sender: item.senderType === 'client' ? 'You' : item.senderType === 'agent' ? 'Real estate agent' : item.senderType === 'vendor' ? 'Service professional' : 'SMPLfix team', body: redactContact(item.body), createdAt: item.createdAt })) }); } catch (error) { next(error); } });
+router.get('/events', async (req, res) => {
+  openEventStream(res); let closed = false; let lastEventId = '';
+  const send = async () => {
+    if (closed) return;
+    try { const memberships = await PropertyMembership.find({ userId: req.user.userId, relationship: 'owner', status: 'active' }).select('customerId propertyId').lean(); const event = memberships.length ? await PortalSyncEvent.findOne({ targetPortals: 'residential', $or: [{ customerId: { $in: memberships.map(item => item.customerId) } }, { propertyId: { $in: memberships.map(item => item.propertyId) } }] }).sort({ occurredAt: -1 }).lean() : null; if (event && String(event._id) !== lastEventId) { lastEventId = String(event._id); res.write(`event: portal-sync\ndata: ${JSON.stringify(serializePortalEvent(event))}\n\n`); await markPortalEventDelivered(event.eventId, 'residential'); } else res.write(`: keep-alive ${Date.now()}\n\n`); } catch { res.write('event: portal-error\ndata: {}\n\n'); }
+  };
+  await send(); const timer = setInterval(send, 10000); timer.unref?.(); req.on('close', () => { closed = true; clearInterval(timer); });
+});
 router.post('/orders/:orderId/messages', writes, async (req, res, next) => {
   const found = await scopedOrder(req, res, 'requestService');
   if (!found) return;
@@ -318,6 +328,7 @@ router.post('/orders/:orderId/messages', writes, async (req, res, next) => {
         agents.length ? Notification.insertMany(agents.map(item => ({ userId: item.agentUserId, title: 'New homeowner message', message: `A homeowner replied on ${reference}.`, type: 'order', priority: 'medium', actionUrl: '#requests', metadata: { orderId: order._id, propertyId: found.property._id } })), { session }) : Promise.resolve()
       ]);
     });
+    await publishPortalEvent({ eventType: 'order_message_sent', sourcePortal: 'residential', targetPortals: ['crm', 'agent', 'vendor'], transactionId: found.order.transactionId || found.order.residentialRequest?.transactionId, orderId: found.order._id, customerId: found.membership.customerId, propertyId: found.property._id, actorUserId: req.user.userId, dedupeKey: `residential-message:${message._id}`, payload: { messageId: String(message._id), senderType: 'client', requestReference: found.order.requestReference || found.order.orderId } });
     res.status(201).json({ message: { id: String(message._id), sender: 'You', body: message.body, createdAt: message.createdAt }, staffNotificationQueued: true });
   } catch (error) { next(error); }
   finally { await session.endSession(); }

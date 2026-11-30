@@ -12,12 +12,16 @@ const Notification = require('../models/Notification');
 const Order = require('../models/Order');
 const JobSchedule = require('../models/JobSchedule');
 const PortalActivity = require('../models/PortalActivity');
+const PortalSyncEvent = require('../models/PortalSyncEvent');
 const ResidentialMessage = require('../models/ResidentialMessage');
 const User = require('../models/User');
+const SecurityAuditEvent = require('../models/SecurityAuditEvent');
 const { agentPermissions, calculateAccessExpiry, createInvitationToken, hashInvitationToken, membershipPermissions } = require('../utils/agentAccess');
 const { deadlineRisk } = require('../utils/agentRequests');
 const { daysFromPhoenixToday } = require('../utils/agentOverview');
 const { synchronizeWorkflowOrder } = require('../utils/workflowSync');
+const { markPortalEventDelivered, openEventStream, publishPortalEvent, serializePortalEvent } = require('../utils/portalIntegration');
+const { recordPortalAudit } = require('../utils/portalAudit');
 
 const router = express.Router();
 const VendorAvailabilitySlot = require('../models/VendorAvailabilitySlot');
@@ -26,12 +30,17 @@ const AgentReferralLedger = require('../models/AgentReferralLedger');
 const Vendor = require('../models/Vendor');
 const VendorCalendarConnection = require('../models/VendorCalendarConnection');
 const { fetchAvailability } = require('../utils/vendorCalendarProvider');
-const { increment, observe, snapshot: agentMetrics } = require('../utils/agentPortalMetrics');
+const { increment, observe, persistentSnapshot: agentMetrics } = require('../utils/agentPortalMetrics');
 const { activeCompliance, tradeMatches, serviceAreaMatches } = require('../utils/vendorLeadDistribution');
 const { SERVICE_CATEGORIES } = require('../utils/residentialRequests');
 const validId = value => mongoose.Types.ObjectId.isValid(String(value || ''));
 const clean = (value, max) => String(value || '').trim().slice(0, max);
-router.use((req, res, next) => { const started = Date.now(); res.on('finish', () => { observe('agent_admin_request', Date.now() - started, { method: req.method, route: req.route?.path || req.path, status: res.statusCode }); if (res.statusCode >= 500) increment('agent_admin_errors', { route: req.path, status: res.statusCode }); }); next(); });
+router.use((req, res, next) => { const started = Date.now(); res.on('finish', () => { const route = req.route?.path || req.path; observe('agent_admin_request', Date.now() - started, { method: req.method, route, status: res.statusCode }); if (res.statusCode >= 500) increment('agent_admin_errors', { route: req.path, status: res.statusCode }); if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && res.statusCode < 500) recordPortalAudit(req, 'agent_admin_mutation', { entityType: 'AgentAdminRoute', entityId: route, metadata: { method: req.method, status: res.statusCode } }); }); next(); });
+router.get('/events', async (req, res) => {
+  openEventStream(res); let closed = false; let lastEventId = '';
+  const send = async () => { if (closed) return; try { const event = await PortalSyncEvent.findOne({ targetPortals: 'crm' }).sort({ occurredAt: -1 }).lean(); if (event && String(event._id) !== lastEventId) { lastEventId = String(event._id); res.write(`event: portal-sync\ndata: ${JSON.stringify(serializePortalEvent(event))}\n\n`); await markPortalEventDelivered(event.eventId, 'crm'); } else res.write(`: keep-alive ${Date.now()}\n\n`); } catch { res.write('event: portal-error\ndata: {}\n\n'); } };
+  await send(); const timer = setInterval(send, 10000); timer.unref?.(); req.on('close', () => { closed = true; clearInterval(timer); });
+});
 const cursorFilter = value => validId(value) ? { _id: { $lt: value } } : {};
 const pageSize = value => Math.min(100, Math.max(10, Number(value) || 50));
 const slotPayload = slot => ({
@@ -133,7 +142,7 @@ router.get('/calendar-connections', async (_req, res, next) => {
   try { const rows = await VendorCalendarConnection.find().populate('vendorId', 'name legalBusinessName companyName').sort({ createdAt: -1 }).lean(); res.json({ data: rows.map(item => ({ id: String(item._id), vendorId: String(item.vendorId?._id || item.vendorId), vendorName: item.vendorId?.name || item.vendorId?.legalBusinessName || item.vendorId?.companyName, provider: item.provider, externalCalendarId: item.externalCalendarId, credentialKey: item.credentialKey, status: item.status, lastSyncedAt: item.lastSyncedAt, lastError: item.lastError })) }); } catch (error) { next(error); }
 });
 router.post('/calendar-connections', async (req, res, next) => {
-  try { if (!validId(req.body?.vendorId) || !['manual', 'generic_json'].includes(req.body?.provider)) return res.status(400).json({ message: 'Valid vendor and calendar provider are required' }); const item = await VendorCalendarConnection.findOneAndUpdate({ vendorId: req.body.vendorId, provider: req.body.provider, externalCalendarId: clean(req.body.externalCalendarId, 240) }, { $set: { credentialKey: clean(req.body.credentialKey, 80), status: 'active', createdBy: req.user.userId } }, { upsert: true, new: true, setDefaultsOnInsert: true }); res.status(201).json({ connection: { id: String(item._id), status: item.status } }); } catch (error) { next(error); }
+  try { if (!validId(req.body?.vendorId) || !['manual', 'generic_json', 'google_calendar', 'microsoft_graph'].includes(req.body?.provider)) return res.status(400).json({ message: 'Valid vendor and calendar provider are required' }); const item = await VendorCalendarConnection.findOneAndUpdate({ vendorId: req.body.vendorId, provider: req.body.provider, externalCalendarId: clean(req.body.externalCalendarId, 240) }, { $set: { credentialKey: clean(req.body.credentialKey, 80), status: 'active', createdBy: req.user.userId } }, { upsert: true, new: true, setDefaultsOnInsert: true }); res.status(201).json({ connection: { id: String(item._id), status: item.status, provider: item.provider } }); } catch (error) { next(error); }
 });
 router.post('/calendar-connections/:id/sync', async (req, res, next) => {
   try {
@@ -208,7 +217,22 @@ router.post('/availability-requests/:id/decision', async (req, res, next) => {
     res.json({ request: { id: String(item._id), status: item.status } });
   } catch (error) { next(error); }
 });
-router.get('/metrics', (_req, res) => res.set('Cache-Control', 'no-store').json(agentMetrics()));
+router.get('/metrics', async (_req, res, next) => { try { res.set('Cache-Control', 'no-store').json(await agentMetrics()); } catch (error) { next(error); } });
+router.get('/operations', async (_req, res, next) => {
+  try {
+    const now = new Date(); const staleCutoff = new Date(now.getTime() - 5 * 60000); const dayAgo = new Date(now.getTime() - 86400000);
+    const started = Date.now(); await mongoose.connection.db.admin().ping(); const databaseLatencyMs = Date.now() - started;
+    const [pendingSyncEvents, staleSyncEvents, apiErrors, securityEvents, incompleteOnboarding] = await Promise.all([
+      PortalSyncEvent.countDocuments({ delivery: { $elemMatch: { deliveredAt: { $exists: false } } } }),
+      PortalSyncEvent.countDocuments({ occurredAt: { $lt: staleCutoff }, delivery: { $elemMatch: { deliveredAt: { $exists: false } } } }),
+      require('../models/AgentPortalMetric').countDocuments({ day: { $gte: dayAgo.toISOString().slice(0, 10) }, key: /agent_(api|admin)_errors/ }),
+      SecurityAuditEvent.countDocuments({ createdAt: { $gte: dayAgo } }),
+      RealEstateAgentProfile.countDocuments({ status: 'active', 'onboarding.status': { $ne: 'completed' } })
+    ]);
+    const healthy = databaseLatencyMs < 1000 && staleSyncEvents === 0;
+    res.status(healthy ? 200 : 503).set('Cache-Control', 'no-store').json({ status: healthy ? 'healthy' : 'degraded', checkedAt: now, database: { connected: true, latencyMs: databaseLatencyMs }, portalSync: { pending: pendingSyncEvents, stale: staleSyncEvents, staleAfterSeconds: 300 }, last24Hours: { metricErrorSeries: apiErrors, securityAuditEvents: securityEvents }, onboarding: { incompleteActiveAgents: incompleteOnboarding } });
+  } catch (error) { next(error); }
+});
 router.get('/retention-report', async (_req, res, next) => {
   try {
     const years = Math.min(10, Math.max(1, Number(process.env.AGENT_RECORD_RETENTION_YEARS) || 7)); const cutoff = new Date(); cutoff.setUTCFullYear(cutoff.getUTCFullYear() - years);
@@ -291,8 +315,9 @@ router.post('/requests/:orderId/advance', async (req, res, next) => {
         userId: transaction.agentUserId, title: 'Request sent to fulfillment', message: `${order.service} is now being prepared for vendor quoting.`,
         type: 'order', priority: 'medium', actionUrl: '#requests', metadata: { transactionId: transaction._id, orderId: order._id }
       }], { session });
-      result = { id: String(order._id), source: order.source, workflowStatus: sync.workflowStatus, pipelineRecordId: sync.pipelineRecordId };
+      result = { id: String(order._id), source: order.source, workflowStatus: sync.workflowStatus, pipelineRecordId: sync.pipelineRecordId, transactionId: String(transaction._id), customerId: String(order.customerId), propertyId: String(order.propertyId) };
     });
+    await publishPortalEvent({ eventType: 'crm_request_advanced', sourcePortal: 'crm', targetPortals: ['agent', 'residential', 'vendor'], transactionId: result.transactionId, orderId: result.id, customerId: result.customerId, propertyId: result.propertyId, actorUserId: req.user.userId, dedupeKey: `crm-request-advanced:${result.id}:${result.workflowStatus}`, payload: { workflowStatus: result.workflowStatus, pipelineRecordId: result.pipelineRecordId, approvalRequired: true, paymentAuthority: 'homeowner' } });
     res.json({ request: result });
   } catch (error) { next(error); } finally { await session.endSession(); }
 });
