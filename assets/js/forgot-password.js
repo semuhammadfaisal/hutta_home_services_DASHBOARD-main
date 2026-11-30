@@ -1,49 +1,63 @@
-document.addEventListener('DOMContentLoaded', function() {
+document.addEventListener('DOMContentLoaded', function () {
     const form = document.getElementById('forgotPasswordForm');
     const resetBtn = document.getElementById('resetBtn');
     const errorMessage = document.getElementById('errorMessage');
-    const successMessage = document.getElementById('successMessage');
+    const emailInput = document.getElementById('email');
+    const requestCard = document.getElementById('requestCard');
+    const successCard = document.getElementById('successCard');
+    const tryAgainBtn = document.getElementById('tryAgainBtn');
 
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
-        
-        const email = document.getElementById('email').value;
-        
+        const email = emailInput.value.trim().toLowerCase();
+
+        if (!email || !emailInput.validity.valid) {
+            showError('Enter a valid email address to continue.');
+            emailInput.setAttribute('aria-invalid', 'true');
+            emailInput.focus();
+            return;
+        }
+
         showLoading(true);
-        hideMessages();
-        
+        hideError();
+
         try {
             await window.APIService.forgotPassword(email);
-            showSuccess('Password reset link sent. Check your email.');
+            document.getElementById('submittedEmail').textContent = email;
             form.reset();
+            requestCard.hidden = true;
+            successCard.hidden = false;
+            successCard.focus?.();
         } catch (error) {
-            showError(error.message || 'Failed to send reset link');
+            showError(error.message || 'We could not send the reset link. Please try again.');
         } finally {
             showLoading(false);
         }
     });
 
+    emailInput.addEventListener('input', () => {
+        emailInput.removeAttribute('aria-invalid');
+        hideError();
+    });
+
+    tryAgainBtn.addEventListener('click', () => {
+        successCard.hidden = true;
+        requestCard.hidden = false;
+        emailInput.focus();
+    });
+
     function showLoading(show) {
-        const btnText = resetBtn.querySelector('.btn-text');
-        const spinner = resetBtn.querySelector('.btn-spinner');
-        
         resetBtn.disabled = show;
-        btnText.style.display = show ? 'none' : 'inline-block';
-        spinner.style.display = show ? 'inline-block' : 'none';
+        resetBtn.classList.toggle('is-loading', show);
+        resetBtn.setAttribute('aria-busy', String(show));
     }
 
     function showError(message) {
         document.getElementById('errorText').textContent = message;
-        errorMessage.style.display = 'flex';
+        errorMessage.hidden = false;
     }
 
-    function showSuccess(message) {
-        document.getElementById('successText').textContent = message;
-        successMessage.style.display = 'flex';
-    }
-
-    function hideMessages() {
-        errorMessage.style.display = 'none';
-        successMessage.style.display = 'none';
+    function hideError() {
+        errorMessage.hidden = true;
     }
 });

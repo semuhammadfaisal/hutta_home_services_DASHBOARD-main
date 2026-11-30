@@ -730,6 +730,191 @@ img.brand-logo {
     font-size: 11px;
 }
 
+/* Password recovery flow */
+[hidden] {
+    display: none !important;
+}
+
+.recovery-steps {
+    display: grid;
+    margin: clamp(26px, 4vh, 42px) 0 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.recovery-steps li {
+    display: grid;
+    min-height: 72px;
+    padding: 13px 0;
+    grid-template-columns: 44px 1fr;
+    align-items: center;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    opacity: 0.48;
+}
+
+.recovery-steps li > span {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    place-items: center;
+    color: rgba(255, 255, 255, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 50%;
+    font: 700 9px/1 var(--auth-mono);
+}
+
+.recovery-steps li.is-active,
+.recovery-steps li.is-complete {
+    opacity: 1;
+}
+
+.recovery-steps li.is-active > span {
+    color: var(--auth-black);
+    border-color: var(--auth-white);
+    background: var(--auth-white);
+}
+
+.recovery-steps li.is-complete > span {
+    color: #bce8d3;
+    border-color: rgba(188, 232, 211, 0.52);
+    background: rgba(23, 107, 74, 0.32);
+}
+
+.recovery-steps li > div {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.recovery-steps strong {
+    color: var(--auth-white);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.recovery-steps small {
+    color: rgba(255, 255, 255, 0.53);
+    font-size: 10px;
+}
+
+.recovery-page .auth-card {
+    width: min(100%, 520px);
+}
+
+.recovery-page .back-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.recovery-page .back-link i {
+    font-size: 9px;
+}
+
+.alert[hidden] {
+    display: none !important;
+}
+
+.field-control input[aria-invalid="true"] {
+    border-color: var(--auth-danger);
+    box-shadow: 0 0 0 3px rgba(180, 35, 24, 0.08);
+}
+
+.submit-btn--secondary {
+    color: var(--auth-black);
+    border-color: var(--auth-line-dark);
+    background: var(--auth-white);
+}
+
+.submit-btn--secondary:hover:not(:disabled) {
+    background: var(--auth-surface);
+}
+
+.recovery-result {
+    text-align: center;
+}
+
+.recovery-result__icon {
+    display: grid;
+    width: 64px;
+    height: 64px;
+    margin: 0 auto 20px;
+    place-items: center;
+    color: var(--auth-success);
+    border: 1px solid #b8dccb;
+    border-radius: 50%;
+    background: var(--auth-success-bg);
+    font-size: 22px;
+}
+
+.recovery-result__icon--warning {
+    color: var(--auth-warning);
+    border-color: #e7d49a;
+    background: var(--auth-warning-bg);
+}
+
+.recovery-result h1 {
+    margin-top: 18px;
+}
+
+.recovery-result > p {
+    margin: 0 auto 22px;
+    color: var(--auth-muted);
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+.recovery-result > p strong {
+    color: var(--auth-black);
+    overflow-wrap: anywhere;
+}
+
+.recovery-help {
+    margin: 0 0 20px;
+    padding: 16px 18px;
+    color: var(--auth-muted);
+    border: 1px solid var(--auth-line);
+    border-radius: 9px;
+    background: var(--auth-surface);
+    font-size: 11px;
+    line-height: 1.55;
+    text-align: left;
+}
+
+.recovery-help > strong {
+    color: var(--auth-black);
+    font-size: 12px;
+}
+
+.recovery-help ul {
+    margin: 8px 0 0;
+    padding-left: 18px;
+}
+
+.password-meter {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+}
+
+.password-meter span {
+    height: 3px;
+    border-radius: 99px;
+    background: #dededc;
+    transition: background-color 160ms ease;
+}
+
+.password-meter[data-score="1"] span:nth-child(-n + 1) { background: #c83c32; }
+.password-meter[data-score="2"] span:nth-child(-n + 2) { background: #b67a12; }
+.password-meter[data-score="3"] span:nth-child(-n + 3) { background: #528464; }
+.password-meter[data-score="4"] span:nth-child(-n + 4) { background: var(--auth-success); }
+
+.password-strength-label[data-tone="danger"],
+#matchStatus[data-tone="danger"] { color: var(--auth-danger); }
+.password-strength-label[data-tone="success"],
+#matchStatus[data-tone="success"] { color: var(--auth-success); }
+
 .workspace-note {
     position: relative;
     z-index: 1;
