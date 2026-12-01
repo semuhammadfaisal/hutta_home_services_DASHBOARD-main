@@ -7,6 +7,7 @@ function vendorContractorSnapshot(vendor) {
     rocNumber: vendor.rocLicenseNumber || vendor.rocNumber || '',
     rocLicenseExpirationDate: vendor.rocLicenseExpirationDate || undefined,
     coiOnFile: Boolean(vendor.certificateOfInsuranceOnFile),
+    contractWithSubOnFile: Boolean(vendor.huttasContractSigned),
     insuranceExpirationDate: vendor.insuranceExpirationDate || undefined
   };
 }

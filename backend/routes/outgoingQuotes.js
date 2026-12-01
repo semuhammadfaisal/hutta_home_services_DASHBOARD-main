@@ -340,7 +340,9 @@ router.get('/orders/:orderId', async (req, res, next) => {
       EmailOutbox.find({ orderId: order._id, type: 'customer_outgoing_quote' }).sort({ createdAt: -1 }).lean(),
       settings()
     ]);
-    res.json({ order, quotes, emailMessages: messages, settings: config });
+    const currentVendorSnapshot = vendorContractorSnapshot(order.vendor);
+    const currentQuotes = quotes.map(quote => quote.status === 'draft' ? { ...quote, vendorSnapshot: currentVendorSnapshot } : quote);
+    res.json({ order, quotes: currentQuotes, emailMessages: messages, settings: config });
   } catch (error) { next(error); }
 });
 
@@ -419,10 +421,9 @@ router.patch('/:quoteId', async (req, res, next) => {
 
 function vendorComplianceSendErrors(vendor) {
   const errors = [];
-  const now = new Date();
+  if (!String(vendor?.rocLicenseNumber || vendor?.rocNumber || '').trim()) errors.push('Vendor ROC number is required');
   if (!vendor?.certificateOfInsuranceOnFile) errors.push('Vendor COI must be on file');
-  if (!vendor?.insuranceExpirationDate || new Date(vendor.insuranceExpirationDate) <= now) errors.push('Vendor insurance must be current');
-  if (vendor?.rocLicenseExpirationDate && new Date(vendor.rocLicenseExpirationDate) <= now) errors.push('Vendor ROC license is expired');
+  if (!vendor?.huttasContractSigned) errors.push('Vendor Contract with Sub must be on file');
   return errors;
 }
 
@@ -432,7 +433,6 @@ function validateSend(quote, vendor) {
   if (!/^\S+@\S+\.\S+$/.test(email)) errors.push('A valid customer email is required');
   if (!quote.termsAndConditions?.trim()) errors.push('Approved terms and conditions are required');
   if (!(new Date(quote.validUntil) > new Date())) errors.push('Quote expiration must be in the future');
-  for (const [value, label] of [[quote.vendorSnapshot?.licensedContractorName, 'Licensed contractor name'], [quote.vendorSnapshot?.licenseType, 'License type'], [quote.vendorSnapshot?.rocNumber, 'ROC number']]) if (!String(value || '').trim()) errors.push(`${label} is required`);
   return [...errors, ...vendorComplianceSendErrors(vendor)];
 }
 

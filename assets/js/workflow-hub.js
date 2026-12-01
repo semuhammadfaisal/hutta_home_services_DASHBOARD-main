@@ -513,14 +513,13 @@
     const field = id => String(document.getElementById(id)?.value || '').trim();
     const quote = window.__workflowOutgoingQuote || {};
     const vendor = quote.vendorSnapshot || {};
-    const futureOrMissing = value => !value || new Date(value) > new Date();
+    const vendorReady = test => quote.complianceOverrideActive || test();
     const checks = [
       ['Customer email','oqCustomerEmail',() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(field('oqCustomerEmail'))],
-      ['Approved terms','oqTerms',() => !!field('oqTerms')], ['Licensed contractor','oqContractor',() => !!field('oqContractor')],
-      ['License type','oqLicenseType',() => !!field('oqLicenseType')],
-      ['ROC number','oqRoc',() => !!field('oqRoc')], ['COI on file','',() => vendor.coiOnFile === true],
-      ['Insurance current','',() => !!vendor.insuranceExpirationDate && new Date(vendor.insuranceExpirationDate) > new Date()],
-      ['ROC license current','',() => futureOrMissing(vendor.rocLicenseExpirationDate)],
+      ['Approved terms','oqTerms',() => !!field('oqTerms')],
+      ['ROC number','',() => vendorReady(() => !!String(vendor.rocNumber || '').trim())],
+      ['COI on file','',() => vendorReady(() => vendor.coiOnFile === true)],
+      ['Contract with Sub','',() => vendorReady(() => vendor.contractWithSubOnFile === true)],
       ['Future quote expiration','oqValidUntil',() => new Date(field('oqValidUntil')) > new Date()]
     ];
     const side = document.createElement('aside'); side.className = 'outgoing-panel outgoing-readiness'; layout.appendChild(side);
@@ -532,7 +531,7 @@
         target?.scrollIntoView({ behavior:'smooth', block:'center' });
         target?.focus();
       });
-      const send = form.querySelector('button[onclick^="sendOutgoingQuote"]');
+      const send = form.querySelector('[data-outgoing-action="send"]');
       if (send) {
         send.disabled = !results.every(item => item[2]);
         send.title = send.disabled ? 'Complete every readiness item before sending' : '';

@@ -12,11 +12,10 @@
 
   function quoteComplianceWarnings(quote) {
     const vendor = quote?.vendorSnapshot || {};
-    const now = Date.now();
     const warnings = [];
+    if (!String(vendor.rocNumber || '').trim()) warnings.push('Vendor ROC number is required');
     if (!vendor.coiOnFile) warnings.push('Vendor COI must be on file');
-    if (!vendor.insuranceExpirationDate || new Date(vendor.insuranceExpirationDate).getTime() <= now) warnings.push('Vendor insurance must be current');
-    if (vendor.rocLicenseExpirationDate && new Date(vendor.rocLicenseExpirationDate).getTime() <= now) warnings.push('Vendor ROC license is expired');
+    if (!vendor.contractWithSubOnFile) warnings.push('Vendor Contract with Sub must be on file');
     return warnings;
   }
 
@@ -115,8 +114,8 @@
     const readiness = [
       ['Customer email', Boolean(quote.customerSnapshot?.email), 'Required for secure delivery'],
       ['Terms and conditions', Boolean(quote.termsAndConditions), 'Approved terms must be included'],
-      ['Contractor disclosure', Boolean(v.companyName && v.licensedContractorName && v.licenseType && v.rocNumber), 'License and ROC details required'],
-      ['Vendor compliance', complianceWarnings.length === 0 || orderComplianceOverride, orderComplianceOverride ? 'Admin Send Anyway approval applies throughout this order' : complianceWarnings.length ? complianceWarnings.join(' · ') : 'Insurance, COI, and ROC dates are current'],
+      ['Contractor disclosure', Boolean(v.companyName), 'Assigned vendor details required'],
+      ['Vendor compliance', complianceWarnings.length === 0 || orderComplianceOverride, orderComplianceOverride ? 'Admin Send Anyway approval applies throughout this order' : complianceWarnings.length ? complianceWarnings.join(' · ') : 'ROC number, COI, and Contract with Sub are on file'],
       ['Quote expiration', Boolean(inputDate(quote.validUntil)), 'A future valid-until date is required']
     ];
     const readyCount = readiness.filter(item => item[1]).length;
@@ -135,7 +134,7 @@
           <section class="outgoing-sidebar-card outgoing-delivery-card"><div class="outgoing-sidebar-title"><span><i class="fas fa-paper-plane"></i> Delivery</span></div><p>The customer receives one final total, terms, contractor disclosure, and a secure PDF link.</p><a class="btn-secondary" href="/api/outgoing-quotes/${encodeURIComponent(quote._id)}/pdf" target="_blank" rel="noopener"><i class="fas fa-file-pdf"></i> Preview PDF</a></section>
         </aside>
       </div>
-      <div class="outgoing-sticky-actions"><div><span>Draft changes are not automatic</span><small>Save before previewing or sending.</small></div><button class="btn-secondary outgoing-void-button" type="button" onclick="voidOutgoingQuote('${escapeHtml(quote._id)}')"><i class="fas fa-ban"></i> Void</button><a class="btn-secondary" href="/api/outgoing-quotes/${encodeURIComponent(quote._id)}/pdf" target="_blank" rel="noopener"><i class="fas fa-eye"></i> Preview</a><button class="btn-secondary" type="submit"><i class="fas fa-save"></i> Save Draft</button>${canOverrideCompliance ? `<button class="btn-danger outgoing-send-anyway" type="button" onclick="sendOutgoingQuoteAnyway('${escapeHtml(quote._id)}')"><i class="fas fa-exclamation-triangle"></i> Send Anyway</button>` : ''}<button class="btn-primary" type="button" onclick="sendOutgoingQuote('${escapeHtml(quote._id)}')"><i class="fas fa-paper-plane"></i> Send to Customer</button></div>
+      <div class="outgoing-sticky-actions"><div><span>Draft changes are not automatic</span><small>Save before previewing or sending.</small></div><button class="btn-secondary outgoing-void-button" type="button" onclick="voidOutgoingQuote('${escapeHtml(quote._id)}')"><i class="fas fa-ban"></i> Void</button><a class="btn-secondary" href="/api/outgoing-quotes/${encodeURIComponent(quote._id)}/pdf" target="_blank" rel="noopener"><i class="fas fa-eye"></i> Preview</a><button class="btn-secondary" type="submit"><i class="fas fa-save"></i> Save Draft</button>${canOverrideCompliance ? `<button class="btn-danger outgoing-send-anyway" data-outgoing-action="send-anyway" type="button" onclick="sendOutgoingQuoteAnyway('${escapeHtml(quote._id)}')"><i class="fas fa-exclamation-triangle"></i> Send Anyway</button>` : ''}<button class="btn-primary" data-outgoing-action="send" type="button" onclick="sendOutgoingQuote('${escapeHtml(quote._id)}')"><i class="fas fa-paper-plane"></i> Send to Customer</button></div>
     </form>`;
   }
 
@@ -145,7 +144,7 @@
     $('outgoingWorkspaceSummary').textContent = `${order.service} · ${order.vendor?.name || 'Selected vendor'} · ${String(order.workflowStatus).replaceAll('_', ' ')}`;
     const draft = quotes.find(item => item.status === 'draft');
     const current = draft || quotes.find(item => item.status === 'sent') || quotes[0];
-    window.__workflowOutgoingQuote = current || null;
+    window.__workflowOutgoingQuote = current ? { ...current, complianceOverrideActive: hasOrderComplianceOverride(current.vendorId) } : null;
     $('outgoingDraftArea').innerHTML = quoteForm(current);
     const form = $('outgoingDraftForm'); if (form) form.addEventListener('submit', saveOutgoingDraft);
     const messages = new Map();

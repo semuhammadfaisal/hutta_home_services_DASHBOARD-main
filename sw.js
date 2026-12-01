@@ -1,5 +1,5 @@
 /* eslint-disable no-restricted-globals */
-const CACHE_NAME = 'smplfix-static-v3';
+const CACHE_NAME = 'smplfix-static-v4';
 const LEGACY_CACHE_PREFIX = 'hutta-static-';
 
 self.addEventListener('install', (event) => {

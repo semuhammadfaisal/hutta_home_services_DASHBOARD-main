@@ -83,6 +83,23 @@ test('admins can explicitly send a customer quote with an audited vendor complia
   assert.match(ui, /sendOutgoingQuoteAnyway/);
 });
 
+test('outgoing quote send gate uses only the three client-approved vendor requirements', () => {
+  const route = read('backend/routes/outgoingQuotes.js');
+  const ui = read('assets/js/outgoing-quotes.js');
+  const hub = read('assets/js/workflow-hub.js');
+  const snapshot = read('backend/utils/vendorContractor.js');
+  for (const source of [route, ui, hub]) {
+    assert.match(source, /ROC number/);
+    assert.match(source, /COI/);
+    assert.match(source, /Contract with Sub/);
+  }
+  assert.match(route, /huttasContractSigned/);
+  assert.match(snapshot, /contractWithSubOnFile/);
+  assert.doesNotMatch(route, /Vendor insurance must be current|Vendor ROC license is expired/);
+  assert.doesNotMatch(hub, /Licensed contractor|License type|Insurance current|ROC license current/);
+  assert.match(ui, /data-outgoing-action="send"/);
+});
+
 test('public quote endpoints are no-store and retain the downloadable customer document', () => {
   const route = read('backend/routes/outgoingQuotes.js');
   const page = read('pages/customer-quote.html');

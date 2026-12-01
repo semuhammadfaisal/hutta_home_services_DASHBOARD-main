@@ -36,6 +36,7 @@ const outgoingQuoteSchema = new mongoose.Schema({
     rocNumber: String,
     rocLicenseExpirationDate: Date,
     coiOnFile: Boolean,
+    contractWithSubOnFile: Boolean,
     insuranceExpirationDate: Date
   },
   scopeOfWork: { type: String, trim: true, maxlength: 10000 },
