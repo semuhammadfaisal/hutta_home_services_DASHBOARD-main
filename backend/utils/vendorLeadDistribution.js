@@ -28,7 +28,6 @@ function activeCompliance(vendor, now = new Date()) {
   if (vendor.rocVerification?.staffReviewRequired || vendor.rocVerification?.status === 'mismatch') return false;
   if (vendor.insuranceExpirationDate && new Date(vendor.insuranceExpirationDate) <= now) return false;
   if (vendor.coiProfile?.expirationDate && new Date(vendor.coiProfile.expirationDate) <= now) return false;
-  if (vendor.workersCompProfile?.required !== false && vendor.workersCompProfile?.expirationDate && new Date(vendor.workersCompProfile.expirationDate) <= now) return false;
   if (vendor.rocLicenseExpirationDate && new Date(vendor.rocLicenseExpirationDate) <= now) return false;
   return complianceChecklist(vendor).every(item => item.complete);
 }

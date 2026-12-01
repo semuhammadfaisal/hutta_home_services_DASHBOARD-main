@@ -186,7 +186,7 @@
       ? `<span class="vendor-review-tax">${escapeHtml(vendor.einTaxIdMasked)}${isAdmin ? `<button type="button" onclick="revealVendorTaxId('${vendor._id}')">Reveal</button>` : ''}</span>`
       : 'Not provided';
     const activeTypes = new Set((vendor.documents || []).filter(document => document.status !== 'archived').map(document => document.complianceDocumentType));
-    const complianceTypes = (vendor.requiredDocuments?.length ? vendor.requiredDocuments.map(item => [item.type, item.label]) : [['huttasContract','Contract'],['w9','W-9'],['certificateOfInsurance','Insurance'],['workersCompInsurance','Workers Comp'],['huttasAdditionalInsured','Additional Insured']]);
+    const complianceTypes = (vendor.requiredDocuments?.length ? vendor.requiredDocuments.map(item => [item.type, item.label]) : [['huttasContract','Contract'],['w9','W-9'],['certificateOfInsurance','Insurance']]);
     const history = (vendor.onboardingHistory || []).slice().reverse();
     const invitations = vendor.invitationHistory || [];
     const activeDocuments = (vendor.documents || []).filter(document => document.status !== 'archived');
@@ -788,8 +788,7 @@
   };
 
   const complianceFields = [
-    ['huttasContract','Contract'],['w9','W-9'],['certificateOfInsurance','Insurance'],
-    ['workersCompInsurance','Workers Comp'],['huttasAdditionalInsured','Additional Insured']
+    ['huttasContract','Contract'],['w9','W-9'],['certificateOfInsurance','Insurance']
   ];
 
   window.renderVendorOnboardingReview = function(vendor) {

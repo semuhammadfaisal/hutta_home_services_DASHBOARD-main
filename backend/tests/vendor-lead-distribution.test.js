@@ -50,6 +50,7 @@ test('qualification enforces trade, service area, current compliance, rating, an
 
 test('expired or non-active vendor compliance blocks distribution and acceptance', () => {
   assert.equal(activeCompliance(qualifiedVendor(), new Date('2026-09-15')), true);
+  assert.equal(activeCompliance(qualifiedVendor({ workersCompProfile: { required: true, expirationDate: new Date('2026-09-14') }, huttasAdditionalInsured: false }), new Date('2026-09-15')), true);
   assert.equal(activeCompliance(qualifiedVendor({ insuranceExpirationDate: new Date('2026-09-14') }), new Date('2026-09-15')), false);
   assert.equal(activeCompliance(qualifiedVendor({ portalStatus: 'suspended', isActive: false }), new Date('2026-09-15')), false);
   assert.equal(activeCompliance(qualifiedVendor({ rocVerification: { status: 'mismatch', staffReviewRequired: true } }), new Date('2026-09-15')), false);

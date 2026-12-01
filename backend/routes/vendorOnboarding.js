@@ -52,7 +52,7 @@ const COMPLIANCE_LABELS = {
   huttasAdditionalInsured: 'smplfix Listed as Additional Insured on GL Policy'
 };
 const CATEGORY_COMPLIANCE_RULES = {
-  default: Object.keys(COMPLIANCE_LABELS)
+  default: ['huttasContract', 'w9', 'certificateOfInsurance']
 };
 const REVIEW_STATUSES = ['pending_review', 'changes_requested', 'rejected'];
 const INVITATION_STATUSES = ['sent', 'delivery_failed', 'processing', 'submitted', 'revoked', 'expired'];

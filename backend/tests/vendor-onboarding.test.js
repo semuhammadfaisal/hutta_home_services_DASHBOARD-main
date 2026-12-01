@@ -281,8 +281,9 @@ test('review payload exposes a masked Tax ID and a missing-document checklist', 
   });
   const payload = internals.reviewPayload(vendor);
   assert.equal(payload.einTaxIdMasked, '***-**-6789');
-  assert.equal(payload.missingDocuments.length, 4);
+  assert.equal(payload.missingDocuments.length, 2);
   assert.ok(payload.missingDocuments.every(document => document.type !== 'w9'));
+  assert.ok(payload.missingDocuments.every(document => !['workersCompInsurance', 'huttasAdditionalInsured'].includes(document.type)));
 });
 
 test('vendor review queue is separate from the approved vendor list and decisions are atomic', () => {

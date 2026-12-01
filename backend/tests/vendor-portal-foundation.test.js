@@ -67,16 +67,16 @@ test('Tax IDs remain AES-GCM encrypted, select-false, masked, and absent from ve
   } finally { if (previous === undefined) delete process.env.TAX_ID_ENCRYPTION_KEY; else process.env.TAX_ID_ENCRYPTION_KEY = previous; }
 });
 
-test('compliance checklist enforces agreement, W-9, COI, additional insured, workers comp, Stripe, and ROC', () => {
+test('compliance checklist requires core records while workers comp and additional insured remain optional', () => {
   const complete = {
     huttasContractSigned: true, agreementAudit: { acceptedAt: new Date(), signerName: 'Owner' },
     w9OnFile: true, einTaxIdLast4: '6789', w9Profile: { signedAt: new Date() },
-    certificateOfInsuranceOnFile: true, huttasAdditionalInsured: true, coiProfile: { carrier: 'Carrier', policyNumber: 'P1', expirationDate: new Date(Date.now() + 86400000), additionalInsuredConfirmedAt: new Date() },
-    workersCompInsuranceOnFile: true, workersCompProfile: { required: true, expirationDate: new Date(Date.now() + 86400000) },
+    certificateOfInsuranceOnFile: true, coiProfile: { carrier: 'Carrier', policyNumber: 'P1', expirationDate: new Date(Date.now() + 86400000) },
     stripeConnect: { accountId: 'acct_1', detailsSubmitted: true, payoutsEnabled: true }, licensedTrade: true, rocLicenseNumber: 'ROC-1', portalStatus: 'compliance_incomplete',
-    documents: [{ status: 'active', complianceDocumentType: 'certificateOfInsurance' }, { status: 'active', complianceDocumentType: 'workersCompInsurance' }]
+    documents: [{ status: 'active', complianceDocumentType: 'certificateOfInsurance' }]
   };
   assert.ok(complianceChecklist(complete).every(item => item.complete));
+  assert.ok(complianceChecklist(complete).every(item => !['workers_comp', 'additional_insured'].includes(item.key)));
   assert.equal(nextPortalStatus(complete), 'under_review');
   assert.equal(nextPortalStatus({ ...complete, portalStatus: 'suspended' }), 'suspended');
   assert.equal(nextPortalStatus({ ...complete, stripeConnect: {} }), 'compliance_incomplete');
