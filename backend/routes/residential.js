@@ -65,7 +65,7 @@ const {
 } = require('../utils/residentialSerializers');
 
 const router = express.Router();
-const VENDOR_PUBLIC_FIELDS = 'name legalBusinessName category rocNumber rocLicenseNumber contractorLicenseNumber rocLicenseTypeClassification';
+const VENDOR_PUBLIC_FIELDS = 'name legalBusinessName category rocNumber rocLicenseNumber rocLicenseTypeClassification';
 const REQUEST_FILE_LIMIT = Math.min(10, Math.max(1, Number.parseInt(process.env.RESIDENTIAL_REQUEST_MAX_FILES, 10) || 5));
 const REQUEST_FILE_BYTES = Math.min(25 * 1024 * 1024, Math.max(1024, Number.parseInt(process.env.RESIDENTIAL_REQUEST_MAX_FILE_BYTES, 10) || 10 * 1024 * 1024));
 const REQUEST_BATCH_BYTES = Math.min(50 * 1024 * 1024, Math.max(REQUEST_FILE_BYTES, Number.parseInt(process.env.RESIDENTIAL_REQUEST_MAX_BATCH_BYTES, 10) || 25 * 1024 * 1024));
@@ -643,7 +643,7 @@ router.get('/estimates/:quoteId/pdf', async (req, res, next) => {
       vendorSnapshot: vendor ? {
         licensedContractorName: vendor.legalBusinessName || vendor.name,
         licenseType: vendor.rocLicenseTypeClassification,
-        rocNumber: vendor.rocLicenseNumber || vendor.rocNumber || vendor.contractorLicenseNumber
+        rocNumber: vendor.rocLicenseNumber || vendor.rocNumber
       } : {}
     };
     const pdf = await createOutgoingQuotePdf(pdfQuote);
@@ -1245,7 +1245,7 @@ router.get('/invoices/:invoiceId/pdf', async (req, res, next) => {
       contractor: vendor ? {
         name: vendor.legalBusinessName || vendor.name,
         licenseType: vendor.rocLicenseTypeClassification,
-        rocNumber: vendor.rocLicenseNumber || vendor.rocNumber || vendor.contractorLicenseNumber
+        rocNumber: vendor.rocLicenseNumber || vendor.rocNumber
       } : undefined
     });
     await CustomerInvoice.updateOne({ _id: invoice._id }, { $set: { pdfGeneratedAt: new Date() } });

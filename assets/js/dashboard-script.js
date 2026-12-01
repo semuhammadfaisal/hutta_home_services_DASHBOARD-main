@@ -7909,7 +7909,6 @@ const VENDOR_COMPLIANCE_FIELDS = [
     { key: 'primaryOwnerName', id: 'vendorPrimaryOwnerName', label: 'Primary Owner / Operator', type: 'text' },
     { key: 'businessAddress', id: 'vendorBusinessAddress', label: 'Business Address', type: 'text' },
     { key: 'einTaxId', id: 'vendorEinTaxId', label: 'EIN / Tax ID Number', type: 'text' },
-    { key: 'contractorLicenseNumber', id: 'vendorContractorLicenseNumber', label: 'Contractor License Number', type: 'text' },
     { key: 'rocLicenseNumber', id: 'vendorRocLicenseNumber', label: 'ROC License Number', type: 'text' },
     { key: 'rocLicenseTypeClassification', id: 'vendorRocLicenseTypeClassification', label: 'ROC License Type / Classification', type: 'text' },
     { key: 'rocLicenseExpirationDate', id: 'vendorRocLicenseExpirationDate', label: 'ROC License Expiration Date', type: 'date' },

@@ -181,7 +181,7 @@ function contractorFromVendor(vendor) {
   return {
     name: item.legalBusinessName || item.name,
     licenseType: item.rocLicenseTypeClassification,
-    rocNumber: item.rocLicenseNumber || item.rocNumber || item.contractorLicenseNumber
+    rocNumber: item.rocLicenseNumber || item.rocNumber
   };
 }
 

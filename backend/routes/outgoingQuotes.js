@@ -432,7 +432,7 @@ function validateSend(quote, vendor) {
   if (!/^\S+@\S+\.\S+$/.test(email)) errors.push('A valid customer email is required');
   if (!quote.termsAndConditions?.trim()) errors.push('Approved terms and conditions are required');
   if (!(new Date(quote.validUntil) > new Date())) errors.push('Quote expiration must be in the future');
-  for (const [value, label] of [[quote.vendorSnapshot?.licensedContractorName, 'Licensed contractor name'], [quote.vendorSnapshot?.contractorLicenseNumber, 'Contractor license number'], [quote.vendorSnapshot?.licenseType, 'License type'], [quote.vendorSnapshot?.rocNumber, 'ROC number']]) if (!String(value || '').trim()) errors.push(`${label} is required`);
+  for (const [value, label] of [[quote.vendorSnapshot?.licensedContractorName, 'Licensed contractor name'], [quote.vendorSnapshot?.licenseType, 'License type'], [quote.vendorSnapshot?.rocNumber, 'ROC number']]) if (!String(value || '').trim()) errors.push(`${label} is required`);
   return [...errors, ...vendorComplianceSendErrors(vendor)];
 }
 

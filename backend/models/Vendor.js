@@ -75,7 +75,6 @@ const vendorSchema = new mongoose.Schema({
     signedAt: Date,
     documentId: String
   },
-  contractorLicenseNumber: String,
   rocLicenseNumber: String,
   rocLicenseTypeClassification: String,
   rocLicenseExpirationDate: Date,

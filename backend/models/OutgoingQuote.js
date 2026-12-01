@@ -32,7 +32,6 @@ const outgoingQuoteSchema = new mongoose.Schema({
   vendorSnapshot: {
     companyName: String,
     licensedContractorName: String,
-    contractorLicenseNumber: String,
     licenseType: String,
     rocNumber: String,
     rocLicenseExpirationDate: Date,

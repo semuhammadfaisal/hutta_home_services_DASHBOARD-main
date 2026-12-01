@@ -35,9 +35,9 @@ test('incoming quote submission rejects negative prices and incomplete access de
 test('vendor compliance reports missing, expired, expiring, and current states', () => {
   const now = new Date('2026-07-17T00:00:00Z');
   assert.equal(complianceForVendor({}, now).status, 'missing');
-  assert.equal(complianceForVendor({ contractorLicenseNumber: 'C1', rocLicenseNumber: 'R1', certificateOfInsuranceOnFile: true, insuranceExpirationDate: '2026-07-16' }, now).status, 'expired');
-  assert.equal(complianceForVendor({ contractorLicenseNumber: 'C1', rocLicenseNumber: 'R1', certificateOfInsuranceOnFile: true, insuranceExpirationDate: '2026-08-01' }, now).status, 'expiring');
-  assert.equal(complianceForVendor({ contractorLicenseNumber: 'C1', rocLicenseNumber: 'R1', certificateOfInsuranceOnFile: true, insuranceExpirationDate: '2027-01-01' }, now).status, 'current');
+  assert.equal(complianceForVendor({ rocLicenseNumber: 'R1', certificateOfInsuranceOnFile: true, insuranceExpirationDate: '2026-07-16' }, now).status, 'expired');
+  assert.equal(complianceForVendor({ rocLicenseNumber: 'R1', certificateOfInsuranceOnFile: true, insuranceExpirationDate: '2026-08-01' }, now).status, 'expiring');
+  assert.equal(complianceForVendor({ rocLicenseNumber: 'R1', certificateOfInsuranceOnFile: true, insuranceExpirationDate: '2027-01-01' }, now).status, 'current');
 });
 
 test('Order must contain category and address before Stage 2', () => {
@@ -53,7 +53,6 @@ test('Stage 2 models expose required workflow, revision, and email states', () =
   assert.ok(EmailOutbox.schema.path('type').enumValues.includes('vendor_quote_invitation'));
   assert.ok(EmailOutbox.schema.path('type').enumValues.includes('vendor_compliance_update_request'));
   assert.ok(VendorRequirementApproval.schema.path('status').enumValues.includes('approved'));
-  assert.ok(Vendor.schema.path('contractorLicenseNumber'));
   assert.ok(Vendor.schema.path('insuranceExpirationDate'));
   assert.ok(IncomingQuote.schema.indexes().some(([fields, options]) => fields.orderId === 1 && options.partialFilterExpression?.status === 'selected'));
 });

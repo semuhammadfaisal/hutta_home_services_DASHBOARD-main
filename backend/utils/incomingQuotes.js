@@ -58,7 +58,6 @@ function complianceForVendor(vendor, now = new Date()) {
   const licenseExpiration = vendor?.rocLicenseExpirationDate ? new Date(vendor.rocLicenseExpirationDate) : null;
   const insuranceExpiration = vendor?.insuranceExpirationDate ? new Date(vendor.insuranceExpirationDate) : null;
   const thirtyDays = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-  if (!vendor?.contractorLicenseNumber) warnings.push('Contractor license number is missing');
   if (!vendor?.rocLicenseNumber) warnings.push('ROC number is missing');
   if (!vendor?.certificateOfInsuranceOnFile) warnings.push('Certificate of insurance is missing');
   if (!insuranceExpiration || Number.isNaN(insuranceExpiration.getTime())) warnings.push('Insurance expiration date is missing');
@@ -83,7 +82,6 @@ function vendorSnapshot(vendor) {
     name: vendor.name,
     email: vendorPrimaryEmail(vendor),
     phone: vendorPrimaryPhone(vendor),
-    contractorLicenseNumber: vendor.contractorLicenseNumber || '',
     rocLicenseNumber: vendor.rocLicenseNumber || '',
     rocLicenseTypeClassification: vendor.rocLicenseTypeClassification || '',
     rocLicenseExpirationDate: vendor.rocLicenseExpirationDate,

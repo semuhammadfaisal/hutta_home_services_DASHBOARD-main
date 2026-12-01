@@ -5,7 +5,6 @@ const vendorSnapshotSchema = new mongoose.Schema({
   name: String,
   email: String,
   phone: String,
-  contractorLicenseNumber: String,
   rocLicenseNumber: String,
   rocLicenseTypeClassification: String,
   rocLicenseExpirationDate: Date,

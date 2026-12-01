@@ -650,7 +650,7 @@ router.get('/vendor-options', async (_req, res, next) => {
     const vendors = await Vendor.find({
       isActive: true,
       $or: [{ onboardingSource: { $exists: false } }, { onboardingSource: 'manual' }, { onboardingStatus: 'approved' }]
-    }).select('name email phone emails phones category contractorLicenseNumber rocLicenseNumber rocLicenseTypeClassification rocLicenseExpirationDate certificateOfInsuranceOnFile insuranceExpirationDate').sort({ name: 1 }).lean();
+    }).select('name email phone emails phones category rocLicenseNumber rocLicenseTypeClassification rocLicenseExpirationDate certificateOfInsuranceOnFile insuranceExpirationDate').sort({ name: 1 }).lean();
     res.json(vendors.map(vendor => ({ ...vendor, compliance: complianceForVendor(vendor), primaryEmail: vendorPrimaryEmail(vendor) })));
   } catch (error) {
     next(error);

@@ -3,7 +3,6 @@ function vendorContractorSnapshot(vendor) {
   return {
     companyName: vendor.name || vendor.companyName || '',
     licensedContractorName: vendor.legalBusinessName || vendor.name || vendor.companyName || '',
-    contractorLicenseNumber: vendor.contractorLicenseNumber || '',
     licenseType: vendor.rocLicenseTypeClassification || vendor.rocClassification || '',
     rocNumber: vendor.rocLicenseNumber || vendor.rocNumber || '',
     rocLicenseExpirationDate: vendor.rocLicenseExpirationDate || undefined,

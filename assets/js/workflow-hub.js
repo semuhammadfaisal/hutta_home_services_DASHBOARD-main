@@ -517,7 +517,7 @@
     const checks = [
       ['Customer email','oqCustomerEmail',() => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(field('oqCustomerEmail'))],
       ['Approved terms','oqTerms',() => !!field('oqTerms')], ['Licensed contractor','oqContractor',() => !!field('oqContractor')],
-      ['Contractor license','oqLicenseNumber',() => !!field('oqLicenseNumber')], ['License type','oqLicenseType',() => !!field('oqLicenseType')],
+      ['License type','oqLicenseType',() => !!field('oqLicenseType')],
       ['ROC number','oqRoc',() => !!field('oqRoc')], ['COI on file','',() => vendor.coiOnFile === true],
       ['Insurance current','',() => !!vendor.insuranceExpirationDate && new Date(vendor.insuranceExpirationDate) > new Date()],
       ['ROC license current','',() => futureOrMissing(vendor.rocLicenseExpirationDate)],
