@@ -95,7 +95,7 @@ staticSectionHeaders.forEach(([id, eyebrow, title]) => {
   if (!header.includes('smpl-section-description')) fail(`Missing header description in #${id}`);
 });
 const workflowHub = read('assets/js/workflow-hub.js');
-if (!/workflow-hub-header[^`]*smpl-section-header/.test(workflowHub) || !/<h1>Workflow center<\/h1>/.test(workflowHub)) {
+if (!/workflow-hub-header[^`]*smpl-section-header/.test(workflowHub) || !/<h1>\$\{window\.ServiceRequestsActive \? 'Service Requests' : 'Workflow Center'\}<\/h1>/.test(workflowHub)) {
   fail('Workflow Center must render the unified dynamic section header');
 }
 

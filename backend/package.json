@@ -28,6 +28,8 @@
     "migrate:stage6-customer-closeout:apply": "node migrate-stage6-customer-closeout.js --apply",
     "migrate:workflow-pipeline-sync": "node migrate-workflow-pipeline-sync.js",
     "migrate:workflow-pipeline-sync:apply": "node migrate-workflow-pipeline-sync.js --apply",
+    "migrate:workflow-center-performance": "node migrate-workflow-center-performance.js",
+    "migrate:workflow-center-performance:apply": "node migrate-workflow-center-performance.js --apply",
     "migrate:residential-properties": "node migrate-residential-properties.js",
     "migrate:residential-properties:apply": "node migrate-residential-properties.js --apply",
     "migrate:agent-client-invitations": "node migrate-agent-client-invitations.js",

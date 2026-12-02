@@ -1238,6 +1238,7 @@ class APIService {
         if (params.attention) query.set('attention', params.attention);
         if (params.attentionLimit) query.set('attentionLimit', params.attentionLimit);
         if (params.activityLimit) query.set('activityLimit', params.activityLimit);
+        if (params.boardLimit) query.set('boardLimit', params.boardLimit);
         query.set('workspace', params.workspace || (window.ServiceRequestsActive ? 'service-requests' : 'workflow-center'));
         const path = `/workflow-center/overview${query.size ? `?${query}` : ''}`;
         this.requestCache.delete(`GET:${path}`);

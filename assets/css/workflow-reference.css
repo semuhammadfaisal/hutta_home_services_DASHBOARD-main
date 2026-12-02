@@ -878,6 +878,25 @@
 }
 
 /* Workflow Center clarity pass: action-first, readable, and low-friction. */
+.workflow-board-more {
+  width: 100%;
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 1px solid var(--smpl-line);
+  border-radius: 8px;
+  background: var(--smpl-paper);
+  color: var(--smpl-ink);
+  font-weight: 750;
+}
+.workflow-board-limit-note {
+  margin: 12px 0 0;
+  color: var(--smpl-muted);
+  font-size: 12px;
+  text-align: center;
+}
 #workflow-overview .workflow-reference-shell{gap:16px}
 #workflow-overview .workflow-kpi-grid.workflow-kpi-compact{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 #workflow-overview .workflow-kpi-compact .workflow-kpi-card{grid-template-columns:42px minmax(0,1fr) 16px;min-height:84px;padding:14px 16px}

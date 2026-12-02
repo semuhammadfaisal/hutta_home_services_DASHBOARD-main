@@ -206,6 +206,7 @@ orderSchema.index({ paymentProofSubmissionId: 1 }, { sparse: true });
 orderSchema.index({ scheduledStart: 1 });
 orderSchema.index({ source: 1, createdAt: -1 });
 orderSchema.index({ source: 1, workflowStatus: 1, createdAt: -1 });
+orderSchema.index({ source: 1, workflowStatus: 1, updatedAt: -1 });
 orderSchema.index({ portalSubmissionKey: 1 }, { unique: true, sparse: true });
 orderSchema.index({ 'residentialRequest.transactionId': 1, createdAt: -1 });
 orderSchema.index({ transactionId: 1, createdAt: -1 });

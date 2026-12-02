@@ -104,6 +104,50 @@ test('workflow workspaces never request a journey without a linked Order ID', ()
   assert.match(dashboard, /This intake is not linked to an Order/);
 });
 
+test('Workflow Center overview actions open the correct stage workspace and preserve cancelled routes', () => {
+  const hub = read('assets/js/workflow-hub.js');
+  assert.match(hub, /data-workflow-order="\$\{esc\(item\._id\)\}" data-workflow-stage="\$\{Number\(item\.stage\)\}"/);
+  assert.match(hub, /if \(workflowStage && !window\.ServiceRequestsActive\)/);
+  assert.match(hub, /await showView\(workflowStage, button\.dataset\.workflowOrder\)/);
+  assert.match(hub, /if \(fromHash\) history\.replaceState\(\{\}, '', routeHash\(state\.activeStage, state\.currentOrderId\)\)/);
+  assert.match(hub, /\.workflow-dialog-input:not\(\[hidden\]\) textarea/);
+  assert.match(hub, /textarea\.removeAttribute\('aria-invalid'\)/);
+  assert.match(hub, /state\.queuedRoute = \{ stage, orderId, options: \{ replace, fromHash \} \}/);
+  assert.match(hub, /requestId !== state\.serviceRequestId/);
+});
+
+test('Workflow Center overview is bounded, observable, and explicit when results are truncated', () => {
+  const route = read('backend/routes/workflowCenter.js');
+  const hub = read('assets/js/workflow-hub.js');
+  const api = read('assets/js/api-service.js');
+  assert.match(route, /loadRecentActivity\(activityLimit, workspaceOrderIds\)/);
+  assert.doesNotMatch(route, /async function loadRecentActivity\(limit, workspace\)/);
+  assert.match(route, /\$facet: \{/);
+  assert.doesNotMatch(route, /const \[allAttentionCount, overdueCount, blockedCount, unassignedCount/);
+  assert.match(route, /const boardLimit = clampLimit\(req\.query\.boardLimit, 240, 500\)/);
+  assert.match(route, /boardMeta: \{ returned: board\.length, total: workflowOrderTotal, truncated: board\.length < workflowOrderTotal \}/);
+  assert.match(route, /Server-Timing/);
+  assert.match(route, /workflow_overview_slow/);
+  assert.match(route, /workflow_overview_failed/);
+  assert.match(hub, /workflow-board-limit-note/);
+  assert.match(hub, /workflow-board-more/);
+  assert.match(api, /query\.set\('boardLimit', params\.boardLimit\)/);
+});
+
+test('Workflow Center performance indexes ship through a guarded migration', () => {
+  const order = read('backend/models/Order.js');
+  const outbox = read('backend/models/EmailOutbox.js');
+  const migration = read('backend/migrate-workflow-center-performance.js');
+  const backendPackage = JSON.parse(read('backend/package.json'));
+  assert.match(order, /source: 1, workflowStatus: 1, updatedAt: -1/);
+  assert.match(outbox, /status: 1, orderId: 1/);
+  assert.match(migration, /process\.argv\.includes\('--apply'\)/);
+  assert.match(migration, /mode: apply \? 'apply' : 'dry-run'/);
+  assert.match(migration, /createIndex/);
+  assert.equal(backendPackage.scripts['migrate:workflow-center-performance'], 'node migrate-workflow-center-performance.js');
+  assert.equal(backendPackage.scripts['migrate:workflow-center-performance:apply'], 'node migrate-workflow-center-performance.js --apply');
+});
+
 test('public workflow pages share secure styling and vendor quote is a three-step review flow', () => {
   const customer = read('pages/customer-quote.html');
   const vendor = read('pages/vendor-quote.html');
@@ -158,7 +202,7 @@ test('workflow controls remain contained across desktop, tablet, and mobile layo
   assert.match(secureCss, /Public-page layout integrity/);
   assert.match(secureCss, /overflow-wrap:anywhere/);
   assert.match(secureCss, /@media\(max-width:560px\)/);
-  assert.match(html, /workflow-reference\.css\?v=20260806-workflow-monochrome/);
+  assert.match(html, /workflow-reference\.css\?v=20261202-workflow-production/);
 });
 
 test('Workflow Center buttons provide pointer and keyboard interaction feedback', () => {
@@ -174,7 +218,7 @@ test('Workflow Center buttons provide pointer and keyboard interaction feedback'
   assert.match(css, /@keyframes workflow-button-ripple/);
   assert.match(css, /@media\(hover:hover\)/);
   assert.match(css, /@media\(prefers-reduced-motion:reduce\)/);
-  assert.match(html, /workflow-hub\.js\?v=20261202-client-vendor-requirements/);
+  assert.match(html, /workflow-hub\.js\?v=20261202-workflow-production/);
 });
 
 test('Workflow Center filter bar uses the final labeled responsive toolbar', () => {
@@ -206,7 +250,7 @@ test('Workflow Center overview follows the monochrome SMPLFix brand system', () 
   assert.match(components, /workflow-activity-list::before\s*\{[\s\S]*?content:\s*none\s*!important/);
   assert.doesNotMatch(hub, /<span class="workflow-activity-dot">/);
   assert.match(html, /smplfix-components\.css\?v=20260806-profile-ui/);
-  assert.match(html, /workflow-hub\.js\?v=20261202-client-vendor-requirements/);
+  assert.match(html, /workflow-hub\.js\?v=20261202-workflow-production/);
 });
 
 test('all six Workflow Center stages share the final branded inner-workspace system', () => {

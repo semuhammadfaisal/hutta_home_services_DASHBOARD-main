@@ -183,8 +183,7 @@ function activityLabel(type) {
   })[type] || ['Workflow activity updated', 1, 'info'];
 }
 
-async function loadRecentActivity(limit, workspace) {
-  const allowedOrderIds = await Order.find(workspace).distinct('_id');
+async function loadRecentActivity(limit, allowedOrderIds) {
   const childFilter = { orderId: { $in: allowedOrderIds } };
   const projectionLimit = Math.max(limit, 8);
   const [intakes, incoming, outgoing, quoteDecisions, scheduleDecisions, completions, satisfaction] = await Promise.all([
@@ -241,20 +240,29 @@ router.get('/requests', allowedRoles, async (req, res, next) => {
 });
 
 router.post('/requests/:orderId/accept', allowedRoles, async (req, res, next) => {
+  let session;
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.orderId)) return res.status(400).json({ message: 'Invalid Order ID' });
     const inbox = workspaceFilter({ query: { workspace: 'service-requests' } });
-    let order = await Order.findOne({ _id: req.params.orderId, ...inbox });
-    if (!order) {
-      order = await Order.findOne({ _id: req.params.orderId, workflowStatus: 'request_received' });
-    }
-    if (!order) return res.status(404).json({ message: 'Service request not found or already accepted' });
-    const sync = await synchronizeWorkflowOrder(order, 'quote_collection', { stageSource: 'workflow' });
+    session = await mongoose.startSession();
+    let order;
+    let sync;
+    await session.withTransaction(async () => {
+      order = await Order.findOneAndUpdate(
+        { _id: req.params.orderId, ...inbox, workflowStatus: 'request_received' },
+        { $set: { workflowStatus: 'quote_collection', status: 'in-progress' } },
+        { new: true, session }
+      );
+      if (!order) throw Object.assign(new Error('This request was already accepted or is no longer available'), { status: 409 });
+      sync = await synchronizeWorkflowOrder(order, 'quote_collection', { stageSource: 'workflow', session });
+    });
     res.json({ message: 'Service request accepted into Workflow Center', order: summary(order), sync });
   } catch (error) { next(error); }
+  finally { if (session) await session.endSession(); }
 });
 
 router.get('/overview', allowedRoles, async (req, res, next) => {
+  const startedAt = Date.now();
   try {
     const workflowStatuses = Object.keys(stageByStatus);
     const workspace = workspaceFilter(req);
@@ -266,6 +274,7 @@ router.get('/overview', allowedRoles, async (req, res, next) => {
     const attentionFilter = ['all', 'overdue', 'blocked', 'unassigned'].includes(req.query.attention) ? req.query.attention : 'all';
     const attentionLimit = clampLimit(req.query.attentionLimit, 5);
     const activityLimit = clampLimit(req.query.activityLimit, 8);
+    const boardLimit = clampLimit(req.query.boardLimit, 240, 500);
     const [
       statusGroups, failedEmails, complianceQuotes, expiredIntakes, expiredInvitations,
       expiredQuotes, expiredSchedules, expiredCompletions, overdueSatisfaction,
@@ -284,7 +293,7 @@ router.get('/overview', allowedRoles, async (req, res, next) => {
       JobCompletion.find({ status: 'pending', tokenExpiresAt: { $lte: now } }).where(childFilter).distinct('orderId'),
       Order.find({ ...workspace, workflowStatus: 'awaiting_customer_closeout', satisfactionStatus: 'pending', closeoutRequestedAt: { $lte: satisfactionDeadline } }).distinct('_id'),
       Order.countDocuments({ ...workspace, workflowStatus: { $in: workflowStatuses }, scheduledStart: { $gte: weekStart, $lt: weekEnd } }),
-      loadRecentActivity(activityLimit, workspace)
+      loadRecentActivity(activityLimit, workspaceOrderIds)
     ]);
     const statusTotals = new Map(statusGroups.map(item => [item._id, item.total]));
     const stageTotal = stage => Object.entries(stageByStatus).reduce((total, [status, mappedStage]) => total + (mappedStage === stage ? (statusTotals.get(status) || 0) : 0), 0);
@@ -306,16 +315,21 @@ router.get('/overview', allowedRoles, async (req, res, next) => {
     const unassignedCondition = { employee: null };
     const allCondition = { $or: [overdueCondition, blockedCondition, unassignedCondition] };
     const baseWorkflowCondition = { ...workspace, workflowStatus: { $in: workflowStatuses } };
-    const [allAttentionCount, overdueCount, blockedCount, unassignedCount, attentionStatusGroups] = await Promise.all([
-      Order.countDocuments({ $and: [baseWorkflowCondition, allCondition] }),
-      Order.countDocuments({ $and: [baseWorkflowCondition, overdueCondition] }),
-      Order.countDocuments({ $and: [baseWorkflowCondition, blockedCondition] }),
-      Order.countDocuments({ $and: [baseWorkflowCondition, unassignedCondition] }),
-      Order.aggregate([
-        { $match: { $and: [baseWorkflowCondition, allCondition] } },
-        { $group: { _id: '$workflowStatus', total: { $sum: 1 } } }
-      ])
+    const [attentionRollup = {}] = await Order.aggregate([
+      { $match: baseWorkflowCondition },
+      { $facet: {
+        all: [{ $match: allCondition }, { $count: 'total' }],
+        overdue: [{ $match: overdueCondition }, { $count: 'total' }],
+        blocked: [{ $match: blockedCondition }, { $count: 'total' }],
+        unassigned: [{ $match: unassignedCondition }, { $count: 'total' }],
+        statuses: [{ $match: allCondition }, { $group: { _id: '$workflowStatus', total: { $sum: 1 } } }]
+      } }
     ]);
+    const allAttentionCount = attentionRollup.all?.[0]?.total || 0;
+    const overdueCount = attentionRollup.overdue?.[0]?.total || 0;
+    const blockedCount = attentionRollup.blocked?.[0]?.total || 0;
+    const unassignedCount = attentionRollup.unassigned?.[0]?.total || 0;
+    const attentionStatusGroups = attentionRollup.statuses || [];
     const selectedCondition = { all: allCondition, overdue: overdueCondition, blocked: blockedCondition, unassigned: unassignedCondition }[attentionFilter];
     const attentionOrders = await Order.find({ $and: [baseWorkflowCondition, selectedCondition] })
       .select('orderId requestReference customer service vendor employee workflowStatus missingData requiresIntakeReview createdAt updatedAt satisfactionStatus')
@@ -340,7 +354,7 @@ router.get('/overview', allowedRoles, async (req, res, next) => {
       .populate('vendor', 'name')
       .populate('employee', 'name avatar')
       .sort({ updatedAt: -1 })
-      .limit(240)
+      .limit(boardLimit)
       .lean();
     const board = recentOrders.map(order => summary(order, failedEmailOrderIds, complianceOrderIds, {
       overdueReason: overdueReasons.get(String(order._id))
@@ -363,6 +377,11 @@ router.get('/overview', allowedRoles, async (req, res, next) => {
       { key: 'scheduled_this_week', label: 'Scheduled This Week', total: scheduledThisWeek, supportingCount: 0, supportingLabel: '', tone: 'purple', targetStage: 5 },
       { key: 'ready_to_close', label: 'Ready to Close', total: readyToClose, supportingCount: idsToSet(overdueSatisfaction).size, supportingLabel: 'feedback overdue', tone: 'success', targetStage: 6 }
     ];
+    const durationMs = Date.now() - startedAt;
+    res.set('Server-Timing', `workflow-overview;dur=${durationMs}`);
+    if (durationMs >= Number(process.env.WORKFLOW_OVERVIEW_SLOW_MS || 1500)) {
+      console.warn(JSON.stringify({ event: 'workflow_overview_slow', durationMs, workspace: req.query.workspace || 'workflow-center', orderCount: workflowOrderTotal }));
+    }
     res.json({
       counts,
       metrics,
@@ -370,17 +389,21 @@ router.get('/overview', allowedRoles, async (req, res, next) => {
       actionRequiredTotal: allAttentionCount,
       attention,
       board,
+      boardMeta: { returned: board.length, total: workflowOrderTotal, truncated: board.length < workflowOrderTotal },
       recent,
       recentActivity,
       refreshedAt: new Date().toISOString()
     });
-  } catch (error) { next(error); }
+  } catch (error) {
+    console.error(JSON.stringify({ event: 'workflow_overview_failed', durationMs: Date.now() - startedAt, workspace: req.query.workspace || 'workflow-center', message: error.message }));
+    next(error);
+  }
 });
 
 router.get('/orders/:orderId/journey', allowedRoles, async (req, res, next) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.orderId)) return res.status(400).json({ message: 'Invalid Order ID' });
-    const order = await Order.findById(req.params.orderId)
+    const order = await Order.findOne({ _id: req.params.orderId, ...workspaceFilter(req) })
       .select('orderId requestReference customer service description vendor workflowStatus missingData requiresIntakeReview createdAt updatedAt')
       .populate('vendor', 'name')
       .lean();

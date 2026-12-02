@@ -79,6 +79,7 @@ const emailOutboxSchema = new mongoose.Schema({
 }, { timestamps: true });
 
 emailOutboxSchema.index({ status: 1, nextAttemptAt: 1, lockedUntil: 1 });
+emailOutboxSchema.index({ status: 1, orderId: 1 });
 emailOutboxSchema.index({ intakeSubmissionId: 1, type: 1 });
 emailOutboxSchema.index({ incomingQuoteId: 1, type: 1 });
 emailOutboxSchema.index({ quoteInvitationId: 1, type: 1 });

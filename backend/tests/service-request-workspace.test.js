@@ -32,7 +32,7 @@ test('every lifecycle list scopes canonical orders at the server before looking 
   const overview = read('backend/routes/workflowCenter.js');
   assert.match(overview, /baseWorkflowCondition = \{ \.\.\.workspace/);
   assert.match(overview, /\$match: \{ \.\.\.workspace/);
-  assert.match(overview, /loadRecentActivity\(activityLimit, workspace\)/);
+  assert.match(overview, /loadRecentActivity\(activityLimit, workspaceOrderIds\)/);
   assert.match(overview, /where\(childFilter\).distinct\('orderId'\)/);
   assert.match(overview, /router.get\('\/requests', allowedRoles/);
 });
@@ -57,6 +57,16 @@ test('Service Requests renders an acceptance inbox while Workflow Center renders
   assert.match(html, /id="orderWorkflowStageSelect"/);
   assert.match(read('backend/routes/workflowCenter.js'), /router\.post\('\/requests\/:orderId\/accept'/);
   assert.match(read('backend/routes/workflowCenter.js'), /router\.post\('\/orders\/:orderId\/move'/);
+});
+
+test('service-request acceptance and journeys stay inside their requested workspace', () => {
+  const route = read('backend/routes/workflowCenter.js');
+  assert.match(route, /session\.withTransaction/);
+  assert.match(route, /Order\.findOneAndUpdate\([\s\S]*?_id: req\.params\.orderId, \.\.\.inbox, workflowStatus: 'request_received'/);
+  assert.match(route, /workflowStatus: 'quote_collection', status: 'in-progress'/);
+  assert.match(route, /already accepted or is no longer available/);
+  assert.doesNotMatch(route, /Order\.findOne\(\{ _id: req\.params\.orderId, workflowStatus: 'request_received' \}\)/);
+  assert.match(route, /Order\.findOne\(\{ _id: req\.params\.orderId, \.\.\.workspaceFilter\(req\) \}\)/);
 });
 
 test('portal notification links, feedback counters and late responses remain isolated', () => {

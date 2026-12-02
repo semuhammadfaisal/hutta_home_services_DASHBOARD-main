@@ -32,7 +32,9 @@
     overviewAttention: restored.overviewAttention || 'all',
     loadingOverview: false,
     dirty: false,
-    routing: false
+    routing: false,
+    queuedRoute: null,
+    serviceRequestId: 0
   };
   const esc = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
   const workflowIcon = name => {
@@ -99,10 +101,22 @@
   }
 
   async function showView(stage = 0, orderId = '', { replace = false, fromHash = false } = {}) {
-    if (state.routing) return;
+    if (state.routing) {
+      state.queuedRoute = { stage, orderId, options: { replace, fromHash } };
+      return;
+    }
+    stage = Number(stage || 0);
+    if (stage && !STAGES.some(item => item.stage === stage)) {
+      if (fromHash) history.replaceState({}, '', routeHash(state.activeStage, state.currentOrderId));
+      window.showToast?.('That Workflow Center stage does not exist.', 'error');
+      return;
+    }
     if (state.dirty && (stage !== state.activeStage || orderId !== state.currentOrderId)) {
       const leave = await window.WorkflowDialog.confirm({ title: 'Discard unsaved changes?', message: 'You have edits in this workspace that have not been saved.', confirmLabel: 'Discard Changes', tone: 'danger' });
-      if (!leave) return;
+      if (!leave) {
+        if (fromHash) history.replaceState({}, '', routeHash(state.activeStage, state.currentOrderId));
+        return;
+      }
       state.dirty = false;
     }
     state.routing = true;
@@ -112,7 +126,7 @@
         persist();
       }
       if (window.ServiceRequestsActive) stage = 0;
-      state.activeStage = Number(stage || 0);
+      state.activeStage = stage;
       state.currentOrderId = orderId || '';
       setSidebarActive();
       if (!fromHash) history[replace ? 'replaceState' : 'pushState']({}, '', routeHash(state.activeStage, orderId));
@@ -122,8 +136,7 @@
         window.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
-      const config = STAGES.find(item => item.stage === Number(stage));
-      if (!config) return;
+      const config = STAGES.find(item => item.stage === stage);
       window.dashboard.showSection(config.section);
       document.querySelectorAll('.workflow-stage-section > .section-header h1, .workflow-stage-section > .section-heading h1').forEach(heading => {
         if (!heading.dataset.originalTitle) heading.dataset.originalTitle = heading.textContent;
@@ -135,7 +148,12 @@
       if (typeof window[config.load] === 'function') await window[config.load]();
       if (orderId && config.open && typeof window[config.open] === 'function') await window[config.open](orderId, false);
       else requestAnimationFrame(() => window.scrollTo(0, state.scroll[stage] || 0));
-    } finally { state.routing = false; }
+    } finally {
+      state.routing = false;
+      const queued = state.queuedRoute;
+      state.queuedRoute = null;
+      if (queued) queueMicrotask(() => showView(queued.stage, queued.orderId, queued.options));
+    }
   }
 
   function overviewHeader() {
@@ -171,8 +189,17 @@
       <div class="workflow-board-heading"><div><p class="page-eyebrow">Active work</p><h2 id="workflowBoardTitle">Workflow Board</h2></div><div class="workflow-board-legend" aria-label="Urgency legend"><span class="new">New</span><span class="waiting">Waiting</span><span class="on-track">On track</span><span class="overdue">Overdue / stuck</span></div></div>
       <div class="workflow-board">${BOARD_COLUMNS.map((column, index) => {
         const cards = items.filter(item => column.stages.includes(Number(item.stage)));
-        return `<section class="workflow-board-column" aria-labelledby="workflow-column-${column.key}"><header><span class="workflow-column-number">${index + 1}</span><button type="button" data-workflow-view="stage-${column.stages[0]}" class="workflow-column-title"><h3 id="workflow-column-${column.key}">${column.label}</h3><small>${cards.length} ${cards.length === 1 ? 'order' : 'orders'}</small></button></header><div class="workflow-board-stack">${cards.length ? cards.map(item => `<button type="button" class="workflow-board-card urgency-${esc(item.urgency || 'on-track')}" data-workflow-order="${esc(item._id)}"><span class="workflow-card-reference">${esc(item.requestReference || item.orderId)}</span><strong>${esc(item.customer?.name || 'Customer')}</strong><span class="workflow-card-service">${esc(item.service || 'Service request')}</span><span class="workflow-card-footer"><span><i class="fas fa-user" aria-hidden="true"></i>${esc(item.employee?.name || 'Unassigned')}</span><time datetime="${esc(item.updatedAt || item.createdAt)}" data-relative-time="${esc(item.updatedAt || item.createdAt)}">${relativeTime(item.updatedAt || item.createdAt)}</time></span></button>`).join('') : '<div class="workflow-board-empty"><i class="fas fa-check" aria-hidden="true"></i><span>Clear</span></div>'}</div></section>`;
+        const total = column.stages.reduce((sum, stage) => sum + countsFor(stage).total, 0);
+        const moreButtons = column.stages.flatMap(stage => {
+          const stageTotal = countsFor(stage).total;
+          const returned = cards.filter(item => Number(item.stage) === stage).length;
+          return stageTotal > returned
+            ? [`<button type="button" class="workflow-board-more" data-workflow-view="stage-${stage}">View all ${stageTotal} ${esc(STAGES[stage - 1].short)} <i class="fas fa-arrow-right" aria-hidden="true"></i></button>`]
+            : [];
+        }).join('');
+        return `<section class="workflow-board-column" aria-labelledby="workflow-column-${column.key}"><header><span class="workflow-column-number">${index + 1}</span><button type="button" data-workflow-view="stage-${column.stages[0]}" class="workflow-column-title"><h3 id="workflow-column-${column.key}">${column.label}</h3><small>${total} ${total === 1 ? 'order' : 'orders'}</small></button></header><div class="workflow-board-stack">${cards.length ? cards.map(item => `<button type="button" class="workflow-board-card urgency-${esc(item.urgency || 'on-track')}" data-workflow-order="${esc(item._id)}" data-workflow-stage="${Number(item.stage)}"><span class="workflow-card-reference">${esc(item.requestReference || item.orderId)}</span><strong>${esc(item.customer?.name || 'Customer')}</strong><span class="workflow-card-service">${esc(item.service || 'Service request')}</span><span class="workflow-card-footer"><span><i class="fas fa-user" aria-hidden="true"></i>${esc(item.employee?.name || 'Unassigned')}</span><time datetime="${esc(item.updatedAt || item.createdAt)}" data-relative-time="${esc(item.updatedAt || item.createdAt)}">${relativeTime(item.updatedAt || item.createdAt)}</time></span></button>`).join('') : '<div class="workflow-board-empty"><i class="fas fa-check" aria-hidden="true"></i><span>Clear</span></div>'}${moreButtons}</div></section>`;
       }).join('')}</div>
+      ${state.overview?.boardMeta?.truncated ? `<p class="workflow-board-limit-note">Showing the latest ${Number(state.overview.boardMeta.returned || items.length)} of ${Number(state.overview.boardMeta.total || items.length)} active orders. Open a stage to see its complete queue.</p>` : ''}
     </section>`;
   }
 
@@ -184,14 +211,18 @@
 
   async function loadServiceRequests() {
     const mount = document.getElementById('workflowOverviewMount');
+    if (!mount) return;
+    const requestId = ++state.serviceRequestId;
     if (mount) mount.innerHTML = '<div class="workflow-reference-loading"><div class="workflow-skeleton workflow-skeleton-header"></div><div class="workflow-skeleton workflow-skeleton-panel"></div></div>';
     try {
-      state.serviceRequests = await window.APIService.getServiceRequestQueue();
-      if (!window.ServiceRequestsActive) return;
+      const requests = await window.APIService.getServiceRequestQueue();
+      if (requestId !== state.serviceRequestId || !window.ServiceRequestsActive) return;
+      state.serviceRequests = requests;
       mount.innerHTML = serviceRequestInbox();
       bindNavigation(mount);
       updateRelativeTimes(mount);
     } catch (error) {
+      if (requestId !== state.serviceRequestId || !window.ServiceRequestsActive) return;
       mount.innerHTML = `<div class="workflow-empty"><i class="fas fa-exclamation-circle"></i><p>${esc(error.message || 'Unable to load service requests')}</p><button class="btn-primary" data-workflow-refresh>Retry</button></div>`;
       bindNavigation(mount);
     }
@@ -213,9 +244,9 @@
       <div class="workflow-overview-grid workflow-overview-priority">
         <section class="workflow-overview-panel workflow-attention-panel"><div class="workflow-panel-head"><div><h2><span class="workflow-panel-icon danger"><i class="fas fa-exclamation-triangle" aria-hidden="true"></i></span>Needs Attention</h2><p>Blocked, overdue, or waiting items that require action.</p></div><span class="workflow-attention-pill ${Number(state.overview.attentionCounts?.all || 0) ? '' : 'is-zero'}">${Number(state.overview.attentionCounts?.all || 0) ? `${Number(state.overview.attentionCounts.all)} items` : 'All clear'}</span></div>
           <div class="workflow-attention-filters" role="tablist" aria-label="Attention category">${Object.entries(filterLabels).map(([key, label]) => `<button type="button" role="tab" data-attention-filter="${key}" aria-selected="${state.overviewAttention === key}">${label}<span>${Number(state.overview.attentionCounts?.[key] || 0)}</span></button>`).join('')}</div>
-          <div class="workflow-attention-list">${attention.length ? attention.map(item => `<article class="workflow-queue-row workflow-reference-row"><div class="workflow-row-reference"><strong>${esc(item.requestReference || item.orderId)}</strong><time datetime="${esc(item.createdAt || item.updatedAt)}" data-relative-time="${esc(item.createdAt || item.updatedAt)}">${relativeTime(item.createdAt || item.updatedAt)}</time></div><div class="workflow-row-identity"><h3>${esc(item.customer?.name || 'Customer')}</h3><p>${esc(item.service || 'Service request')}</p></div><span class="workflow-stage-badge stage-${item.stage}">${esc(STAGES[item.stage - 1]?.short || `Stage ${item.stage}`)}</span><p class="workflow-primary-reason">${esc(item.primaryReason || item.reasons?.[0] || 'Review workflow item')}</p>${employeeMarkup(item)}<button class="btn-secondary workflow-row-action" data-workflow-order="${esc(item._id)}">Review order <i class="fas fa-arrow-right" aria-hidden="true"></i></button></article>`).join('') : '<div class="workflow-empty workflow-empty-illustrated workflow-attention-empty"><span class="workflow-empty-art success" aria-hidden="true"><i class="fas fa-check"></i></span><strong>No matching items need attention</strong><p>Everything in this view is on track.</p></div>'}</div>
+          <div class="workflow-attention-list">${attention.length ? attention.map(item => `<article class="workflow-queue-row workflow-reference-row"><div class="workflow-row-reference"><strong>${esc(item.requestReference || item.orderId)}</strong><time datetime="${esc(item.createdAt || item.updatedAt)}" data-relative-time="${esc(item.createdAt || item.updatedAt)}">${relativeTime(item.createdAt || item.updatedAt)}</time></div><div class="workflow-row-identity"><h3>${esc(item.customer?.name || 'Customer')}</h3><p>${esc(item.service || 'Service request')}</p></div><span class="workflow-stage-badge stage-${item.stage}">${esc(STAGES[item.stage - 1]?.short || `Stage ${item.stage}`)}</span><p class="workflow-primary-reason">${esc(item.primaryReason || item.reasons?.[0] || 'Review workflow item')}</p>${employeeMarkup(item)}<button class="btn-secondary workflow-row-action" data-workflow-order="${esc(item._id)}" data-workflow-stage="${Number(item.stage)}">Review order <i class="fas fa-arrow-right" aria-hidden="true"></i></button></article>`).join('') : '<div class="workflow-empty workflow-empty-illustrated workflow-attention-empty"><span class="workflow-empty-art success" aria-hidden="true"><i class="fas fa-check"></i></span><strong>No matching items need attention</strong><p>Everything in this view is on track.</p></div>'}</div>
         </section>
-      </div>${workflowBoard()}<details class="workflow-activity-drawer"><summary><span><i class="fas fa-history" aria-hidden="true"></i><strong>Recent activity</strong></span><small>Latest updates across all stages</small><i class="fas fa-chevron-down" aria-hidden="true"></i></summary><div class="workflow-recent-list workflow-activity-list">${recent.length ? recent.map(item => `<button class="workflow-recent-item tone-${esc(item.tone || 'info')}" data-workflow-order="${esc(item.orderId)}" type="button"><span class="workflow-recent-content"><strong>${esc(item.label)}</strong><span class="workflow-activity-reference">${esc(item.requestReference || '')}</span><time datetime="${esc(item.occurredAt)}" data-relative-time="${esc(item.occurredAt)}">${relativeTime(item.occurredAt)}</time></span><span class="workflow-stage-badge stage-${item.stage}">${esc(STAGES[item.stage - 1]?.short || '')}</span></button>`).join('') : '<div class="workflow-empty compact"><strong>No workflow activity yet.</strong></div>'}</div></details></div>`;
+      </div>${workflowBoard()}<details class="workflow-activity-drawer"><summary><span><i class="fas fa-history" aria-hidden="true"></i><strong>Recent activity</strong></span><small>Latest updates across all stages</small><i class="fas fa-chevron-down" aria-hidden="true"></i></summary><div class="workflow-recent-list workflow-activity-list">${recent.length ? recent.map(item => `<button class="workflow-recent-item tone-${esc(item.tone || 'info')}" data-workflow-order="${esc(item.orderId)}" data-workflow-stage="${Number(item.stage)}" type="button"><span class="workflow-recent-content"><strong>${esc(item.label)}</strong><span class="workflow-activity-reference">${esc(item.requestReference || '')}</span><time datetime="${esc(item.occurredAt)}" data-relative-time="${esc(item.occurredAt)}">${relativeTime(item.occurredAt)}</time></span><span class="workflow-stage-badge stage-${item.stage}">${esc(STAGES[item.stage - 1]?.short || '')}</span></button>`).join('') : '<div class="workflow-empty compact"><strong>No workflow activity yet.</strong></div>'}</div></details></div>`;
     bindNavigation(mount);
     updateRelativeTimes(mount);
   }
@@ -270,6 +301,11 @@
       if (button.dataset.bound) return;
       button.dataset.bound = 'true';
       button.addEventListener('click', async () => {
+        const workflowStage = Number(button.dataset.workflowStage || 0);
+        if (workflowStage && !window.ServiceRequestsActive) {
+          await showView(workflowStage, button.dataset.workflowOrder);
+          return;
+        }
         window.WorkflowStandaloneOrderOpen = true;
         try { await window.showOrderDetail?.(button.dataset.workflowOrder, false, false, true); }
         finally { window.WorkflowStandaloneOrderOpen = false; }
@@ -614,8 +650,8 @@
     const close = value => { dialog.hidden = true; document.body.style.overflow=''; previousFocus?.focus?.(); resolveCurrent?.(value); resolveCurrent=null; };
     dialog.querySelector('[data-dialog-cancel]').onclick = () => close(null);
     dialog.querySelector('.workflow-dialog-backdrop').onclick = () => close(null);
-    dialog.addEventListener('keydown', event => { if (event.key === 'Escape') close(null); if (event.key === 'Tab') { const nodes=[...dialog.querySelectorAll('button:not([hidden]),textarea:not([hidden])')]; const first=nodes[0],last=nodes[nodes.length-1]; if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus()} } });
-    const open = options => new Promise(resolve => { previousFocus=document.activeElement; resolveCurrent=resolve; dialog.hidden=false; document.body.style.overflow='hidden'; dialog.querySelector('h2').textContent=options.title||'Confirm action'; dialog.querySelector('.workflow-dialog-message').textContent=options.message||''; const impact=dialog.querySelector('.workflow-dialog-impact'); impact.hidden=!options.impact; impact.textContent=options.impact||''; const label=dialog.querySelector('.workflow-dialog-input'),textarea=label.querySelector('textarea'); label.hidden=!options.prompt; textarea.value=''; textarea.placeholder=options.placeholder||''; const confirm=dialog.querySelector('[data-dialog-confirm]'); confirm.textContent=options.confirmLabel||'Confirm'; confirm.classList.toggle('workflow-dialog-danger',options.tone==='danger'); confirm.onclick=()=>{const value=options.prompt?textarea.value.trim():true;if(options.prompt&&!value){textarea.setAttribute('aria-invalid','true');textarea.focus();return}close(value)}; (options.prompt?textarea:confirm).focus(); });
+    dialog.addEventListener('keydown', event => { if (event.key === 'Escape') close(null); if (event.key === 'Tab') { const nodes=[...dialog.querySelectorAll('button:not([hidden]),.workflow-dialog-input:not([hidden]) textarea')]; const first=nodes[0],last=nodes[nodes.length-1]; if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus()}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus()} } });
+    const open = options => new Promise(resolve => { if (resolveCurrent) resolveCurrent(null); previousFocus=document.activeElement; resolveCurrent=resolve; dialog.hidden=false; document.body.style.overflow='hidden'; dialog.querySelector('h2').textContent=options.title||'Confirm action'; dialog.querySelector('.workflow-dialog-message').textContent=options.message||''; const impact=dialog.querySelector('.workflow-dialog-impact'); impact.hidden=!options.impact; impact.textContent=options.impact||''; const label=dialog.querySelector('.workflow-dialog-input'),textarea=label.querySelector('textarea'); label.hidden=!options.prompt; textarea.value=''; textarea.removeAttribute('aria-invalid'); textarea.placeholder=options.placeholder||''; const confirm=dialog.querySelector('[data-dialog-confirm]'); confirm.textContent=options.confirmLabel||'Confirm'; confirm.classList.toggle('workflow-dialog-danger',options.tone==='danger'); confirm.onclick=()=>{const value=options.prompt?textarea.value.trim():true;if(options.prompt&&!value){textarea.setAttribute('aria-invalid','true');textarea.focus();return}close(value)}; (options.prompt?textarea:confirm).focus(); });
     window.WorkflowDialog = { confirm: options => open(options).then(Boolean), prompt: options => open({...options,prompt:true}) };
   }
 

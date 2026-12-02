@@ -48,7 +48,7 @@
     <link rel="stylesheet" href="../assets/css/customer-approvals.css?v=20260806-workflow-monochrome">
     <link rel="stylesheet" href="../assets/css/scheduling.css?v=20260806-workflow-monochrome">
     <link rel="stylesheet" href="../assets/css/workflow-redesign.css?v=20260806-workflow-monochrome">
-    <link rel="stylesheet" href="../assets/css/workflow-reference.css?v=20260806-workflow-monochrome">
+    <link rel="stylesheet" href="../assets/css/workflow-reference.css?v=20261202-workflow-production">
     <link rel="stylesheet" href="../assets/css/closeout.css?v=20260806-workflow-monochrome">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" rel="stylesheet">
     <link rel="stylesheet" href="../assets/css/smplfix-theme.css?v=20260804-final">
@@ -3399,7 +3399,7 @@
                     <button type="button" class="btn-secondary" onclick="openCalendarSyncModal()" title="External Sync &amp; iCal Export">
                         <i class="fas fa-sync-alt"></i> Sync &amp; Export
                     </button>
-                    <button type="button" class="btn-secondary btn-icon" onclick="toggleCalendarFullscreen()" id="btnCalendarFullscreen" title="Toggle Fullscreen Command Center">
+                    <button type="button" class="btn-secondary btn-icon" onclick="toggleCalendarFullscreen()" id="btnCalendarFullscreen" title="Toggle Fullscreen Command Center" aria-label="Toggle fullscreen command center">
                         <i class="fas fa-expand"></i>
                     </button>
                 </div>
@@ -3414,7 +3414,7 @@
                             <span>Unscheduled Orders</span>
                             <span class="cal-badge-pill" id="trayOrdersCount">0</span>
                         </div>
-                        <button type="button" class="btn-close-sm" onclick="toggleUnscheduledTray()" title="Close Tray">
+                        <button type="button" class="btn-close-sm" onclick="toggleUnscheduledTray()" title="Close Tray" aria-label="Close unscheduled jobs tray">
                             <i class="fas fa-times"></i>
                         </button>
                     </div>
@@ -3468,7 +3468,7 @@
                             <div class="cal-search-wrap">
                                 <i class="fas fa-search cal-search-icon"></i>
                                 <input type="text" id="calendarSearchInput" placeholder="Search orders, customers, vendors..." oninput="handleCalendarSearch(this.value)" autocomplete="off">
-                                <button type="button" class="cal-search-clear" id="calSearchClearBtn" onclick="clearCalendarSearch()" style="display: none;" title="Clear search">
+                                <button type="button" class="cal-search-clear" id="calSearchClearBtn" onclick="clearCalendarSearch()" style="display: none;" title="Clear search" aria-label="Clear calendar search">
                                     <i class="fas fa-times"></i>
                                 </button>
                             </div>
@@ -5242,7 +5242,7 @@
     <script src="../assets/js/customer-approvals.js?v=20260723-workflow-v2"></script>
     <script src="../assets/js/scheduling.js?v=20260725-scheduling-workspace"></script>
     <script src="../assets/js/closeout.js?v=20260727-customer-engagement"></script>
-    <script src="../assets/js/workflow-hub.js?v=20261202-client-vendor-requirements"></script>
+    <script src="../assets/js/workflow-hub.js?v=20261202-workflow-production"></script>
     <script src="../assets/js/vendor-onboarding-admin.js?v=20261202-optional-insurance-docs"></script>
     <script src="../assets/js/rbac-wrappers.js"></script>
     <script src="../assets/js/premium-dashboard-ux.js?v=20260806-search-polish"></script>
