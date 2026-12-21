@@ -1,5 +1,5 @@
 /* eslint-disable no-restricted-globals */
-const CACHE_NAME = 'smplfix-static-v4';
+const CACHE_NAME = 'smplfix-static-v5';
 const LEGACY_CACHE_PREFIX = 'hutta-static-';
 
 self.addEventListener('install', (event) => {
@@ -32,6 +32,12 @@ self.addEventListener('fetch', (event) => {
   const ext = url.pathname.split('.').pop() || '';
   const cacheable = ['css', 'js', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'woff2', 'woff', 'ico'].includes(ext);
   if (!cacheable) return;
+
+  const authCritical = /^\/assets\/js\/(api-service|login-script|signup-script|vendor-signup|forgot-password|reset-password|activate-account)\.js$/.test(url.pathname);
+  if (authCritical) {
+    event.respondWith(fetch(req, { cache: 'no-store' }));
+    return;
+  }
 
   // Stale-While-Revalidate for static assets: instant response from cache + background refresh
   event.respondWith(

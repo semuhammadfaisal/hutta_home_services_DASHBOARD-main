@@ -8,7 +8,6 @@ const { revokeUserSessions } = require('../utils/authSessions');
 const { ensureAgentProfile } = require('../utils/agentProfileProvisioning');
 const { approveCommercialUser, parseOrganizationChoice } = require('../utils/commercialUserApproval');
 const CommercialOrganization = require('../models/CommercialOrganization');
-const EmailOutbox = require('../models/EmailOutbox');
 const { requestSignupAction } = require('../utils/accountActions');
 router.get('/commercial-organizations', authenticateToken, checkRole(['admin']), async (_req, res, next) => {
   try { res.json({ data: await CommercialOrganization.find({ status: 'active' }).select('_id name').sort({ name: 1 }).lean() }); }
@@ -150,18 +149,6 @@ router.patch('/:id/role', authenticateToken, checkRole(['admin']), async (req, r
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
-});
-
-router.patch('/:id/mfa/reset', authenticateToken, checkRole(['admin']), async (req, res) => {
-  try {
-    const user = await User.findOne({ _id: req.params.id, role: { $in: ['admin', 'manager', 'account_rep'] } });
-    if (!user) return res.status(404).json({ message: 'Staff account not found' });
-    user.mfa = { enabled: false, resetAt: new Date() };
-    await user.save();
-    await revokeUserSessions(user._id);
-    await EmailOutbox.create({ type: 'account_security_alert', dedupeKey: `mfa-reset:${user._id}:${Date.now()}`, recipients: [user.email], payload: { subject: 'Your SMPLfix MFA was reset', heading: 'Multi-factor authentication reset', message: 'An administrator reset MFA for your CRM account. You will enroll a new authenticator at your next sign-in.', pagePath: '/pages/login.html', actionPath: '', actionLabel: 'Sign in securely' } });
-    res.json({ message: 'MFA reset. Existing sessions were revoked.' });
-  } catch (error) { res.status(500).json({ message: error.message }); }
 });
 
 router.patch('/:id/status', authenticateToken, checkRole(['admin']), async (req, res) => {

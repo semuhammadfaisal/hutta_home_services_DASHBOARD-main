@@ -299,10 +299,6 @@ class APIService {
         return response;
     }
 
-    async verifyMfa(challengeToken, code, recoveryCode = '', returnTo = '') {
-        return this.request('/auth/mfa/verify', { method: 'POST', body: JSON.stringify({ challengeToken, code, recoveryCode, returnTo }) });
-    }
-
     async getSession() {
         const response = await this.request('/auth/session', { cache: 'no-store' });
         this.setSession(response);

@@ -4,7 +4,13 @@ class SignupManager {
         this.portalNames = { residential: 'Residential Client Portal', real_estate_agent: 'Real Estate Agent Portal', commercial: 'Commercial Client Portal', vendor: 'Vendor Portal' };
         this.initializeEventListeners();
         const portal = new URLSearchParams(window.location.search).get('portal');
-        if (this.portalNames[portal]) document.getElementById('signupPortal').value = portal;
+        if (Object.hasOwn(this.portalNames, portal)) {
+            document.getElementById('signupPortal').value = portal;
+        } else if (portal) {
+            const url = new URL(window.location.href);
+            url.searchParams.set('portal', 'residential');
+            window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+        }
         this.updatePortal();
     }
 
@@ -15,7 +21,9 @@ class SignupManager {
         vendorFields.disabled = portal !== 'vendor';
         document.getElementById('signupPortalHelp').textContent = portal === 'vendor'
             ? 'Enter your company details below. Your full name is the company contact name. Compliance is completed securely after registration.'
-            : 'Account access requires staff approval. Property, organization, and transaction access must be authorized separately.';
+            : portal === 'residential'
+                ? 'Use the email on your customer profile. New accounts require staff review.'
+                : 'Staff will review your request after you verify your email.';
         document.querySelector('#signupBtn .submit-btn__text').textContent = portal === 'vendor' ? 'Create vendor account' : 'Request account';
         this.updateRocRequirement();
     }
@@ -34,50 +42,20 @@ class SignupManager {
 
     }
 
-    togglePasswordVisibility(input, button) {
-        const type = input.getAttribute('type') === 'password' ? 'text' : 'password';
-        input.setAttribute('type', type);
-        button.setAttribute('aria-label', type === 'password' ? 'Show password' : 'Hide password');
-        button.setAttribute('aria-pressed', type === 'text' ? 'true' : 'false');
-        
-        const icon = button.querySelector('i');
-        icon.classList.toggle('fa-eye');
-        icon.classList.toggle('fa-eye-slash');
-        window.renderSignupIcons?.();
-    }
-
-    validatePassword() {
-        const password = document.getElementById('password').value;
-        const minLength = 8;
-        
-        if (password.length > 0 && password.length < minLength) {
-            return false;
-        }
-        return true;
-    }
-
-    validatePasswordMatch() {
-        
-        if (confirmPassword.length > 0 && password !== confirmPassword) {
-            return false;
-        }
-        return true;
-    }
-
     async handleSignup(e) {
         e.preventDefault();
+        const form = e.currentTarget;
+        if (form.getAttribute('aria-busy') === 'true' || !form.reportValidity()) return;
         const requestedPortal = document.getElementById('signupPortal').value;
         
         const fullName = document.getElementById('fullName').value.trim();
-        const email = document.getElementById('email').value.trim();
-        const password = document.getElementById('password').value;
-        const confirmPassword = document.getElementById('confirmPassword').value;
+        const email = document.getElementById('email').value.trim().toLowerCase();
         const requestedRole = requestedPortal;
         const agreeTerms = document.getElementById('agreeTerms').checked;
         
         // Validation
-        if (!fullName || !email || !requestedRole) {
-            this.showError('Please fill in all fields');
+        if (fullName.length < 2 || !email || !Object.hasOwn(this.portalNames, requestedRole)) {
+            this.showError('Enter your full name, email address and portal.');
             return;
         }
 
@@ -91,10 +69,8 @@ class SignupManager {
         
         try {
             if (requestedPortal === 'vendor') {
-                const form = document.getElementById('signupForm');
-                if (!form.reportValidity()) { this.showLoading(false); return; }
                 const data = new FormData(form);
-                const response = await window.APIService.signupVendor({
+                await window.APIService.signupVendor({
                     companyName: data.get('companyName'), legalBusinessName: data.get('legalBusinessName'),
                     contactName: fullName, phone: data.get('phone'), email,
                     entityType: data.get('entityType'), businessAddress: data.get('businessAddress'),
@@ -106,7 +82,7 @@ class SignupManager {
                 this.showRoleConfirmation(requestedRole);
                 return;
             }
-            const response = await window.APIService.signup({
+            await window.APIService.signup({
                 name: fullName,
                 email: email,
                 requestedRole: requestedRole,
@@ -122,48 +98,44 @@ class SignupManager {
     }
 
     showRoleConfirmation(requestedRole) {
-        const roleNames = {
-            'admin': 'Administrator',
-            'manager': 'Manager',
-            'account_rep': 'Account Representative',
-            residential: 'Residential Client Portal',
-            real_estate_agent: 'Real Estate Agent Portal',
-            commercial: 'Commercial Client Portal'
-        };
+        const roleNames = this.portalNames;
         
         const formCard = document.querySelector('.form-card');
         formCard.innerHTML = `
             <div class="signup-success">
                 <div class="signup-success__icon"><i class="fas fa-check" aria-hidden="true"></i></div>
-                <h1 class="card-title">Check your email</h1>
-                <p class="card-subtitle">If this address can be used, a private activation link is on its way.</p>
+                <h1 id="signupTitle" tabindex="-1" class="card-title">Check your email</h1>
+                <p class="card-subtitle">If eligible, you’ll receive a link to activate your account or reset your existing password.</p>
 
                 <div class="signup-success__panel">
                     <h2><i class="fas fa-circle-info"></i> What happens next?</h2>
                     <p>You requested: <strong>${roleNames[requestedRole]}</strong></p>
                     <p>Open the link to verify your email and create a secure password.</p>
-                    <p>Existing Residential customer profiles can activate immediately. New access requests continue to staff review.</p>
+                    <p>${requestedRole === 'vendor' ? 'After activation, complete your company compliance details.' : requestedRole === 'residential' ? 'Matching customer profiles can activate immediately. New requests go to staff for review.' : 'Staff will review your new access request after verification.'}</p>
                 </div>
 
                 <div class="signup-success__notice">
                     <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-                    <strong> Security:</strong> The activation link is single-use and expires after 24 hours.
+                    Use the latest email. Activation links expire after 24 hours and password reset links after one hour.
                 </div>
 
-                <a href="login.html" class="submit-btn">
+                <a href="login.html?portal=${requestedRole}" class="submit-btn">
                     <i class="fas fa-arrow-left" aria-hidden="true"></i>
                     Go to sign in
                 </a>
             </div>
         `;
         window.renderSignupIcons?.();
+        document.getElementById('signupTitle').focus();
     }
 
     showLoading(show) {
         const signupBtn = document.getElementById('signupBtn');
+        const signupForm = document.getElementById('signupForm');
+        if (!signupBtn || !signupForm) return;
         signupBtn.disabled = show;
         signupBtn.classList.toggle('is-loading', show);
-        document.getElementById('signupForm').setAttribute('aria-busy', String(show));
+        signupForm.setAttribute('aria-busy', String(show));
     }
 
     showError(message) {
@@ -173,7 +145,6 @@ class SignupManager {
         errorText.textContent = message;
         errorDiv.style.display = 'flex';
         
-        setTimeout(() => this.hideError(), 5000);
     }
 
     hideError() {
@@ -181,16 +152,13 @@ class SignupManager {
         errorDiv.style.display = 'none';
     }
 
-    showSuccess() {
-        const signupBtn = document.getElementById('signupBtn');
-        signupBtn.innerHTML = '<i class="fas fa-check"></i> Account created';
-        signupBtn.classList.add('is-success');
-    }
 }
 
 document.addEventListener('DOMContentLoaded', function() {
     if (typeof window.APIService === 'undefined') {
-        console.error('APIService not loaded');
+        document.getElementById('signupForm').addEventListener('submit', event => event.preventDefault());
+        document.getElementById('errorText').textContent = 'Signup could not load. Refresh the page and try again.';
+        document.getElementById('errorMessage').style.display = 'flex';
         return;
     }
     

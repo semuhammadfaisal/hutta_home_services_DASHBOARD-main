@@ -1156,6 +1156,7 @@ img.brand-logo {
         animation-iteration-count: 1 !important;
     }
 }
+.signup-page .signup-verification-note { grid-column: 1 / -1; }
 .signup-page [hidden] { display: none !important; }
 .signup-page #vendorSignupFields { border: 0; padding: 0; margin: 0; min-width: 0; }
 .signup-page #vendorSignupFields legend,

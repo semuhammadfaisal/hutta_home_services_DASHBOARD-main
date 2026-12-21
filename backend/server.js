@@ -81,7 +81,6 @@ app.use('/api/auth/residential-invite-signup', authRouteLimiter);
 app.use('/api/auth/forgot-password', authRouteLimiter);
 app.use('/api/auth/reset-password', authRouteLimiter);
 app.use('/api/auth/activation', authRouteLimiter);
-app.use('/api/auth/mfa', authRouteLimiter);
 app.use('/api/', apiLimiter);
 app.use('/api/auth/residential-invite-signup', requireAgentPortalEnabled);
 app.use(['/api/agent', '/api/agent-admin', '/api/residential/agent-invitations'], requireAgentPortalEnabled);
@@ -214,7 +213,8 @@ const staticOptions = {
   setHeaders: (res, filePath) => {
     if (filePath.endsWith('.js')) {
       res.setHeader('Content-Type', 'application/javascript');
-      res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=3600');
+      const authAsset = /^(api-service|login-script|signup-script|vendor-signup|forgot-password|reset-password|activate-account)\.js$/.test(path.basename(filePath));
+      res.setHeader('Cache-Control', authAsset ? 'no-store, max-age=0' : 'public, max-age=86400, stale-while-revalidate=3600');
     } else if (filePath.endsWith('.css')) {
       res.setHeader('Content-Type', 'text/css');
       res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=3600');
@@ -222,6 +222,7 @@ const staticOptions = {
       res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
     } else if (filePath.endsWith('.html')) {
       res.setHeader('Content-Type', 'text/html');
+      res.setHeader('Cache-Control', 'no-store, max-age=0');
     }
   }
 };
@@ -354,9 +355,9 @@ app.use('/pages', (req, res, next) => {
   if (fileName === 'commercial-portal.html') return serveCommercialPortal(req, res, next);
   if (fileName === 'vendor-portal.html') return serveVendorPortal(req, res, next);
   if (fileName === 'agent-invitation.html' && !agentPortalEnabled()) return res.status(404).type('text/plain').send('The real estate agent portal is not available.');
-  const publicPages = new Set(['login.html', 'signup.html', 'vendor-signup.html', 'forgot-password.html', 'reset-password.html', 'agent-invitation.html', 'commercial-invitation.html', 'vendor-onboarding.html', 'vendor-quote.html', 'customer-quote.html', 'vendor-schedule.html', 'vendor-completion.html', 'customer-satisfaction.html', 'complete-request.html']);
+  const publicPages = new Set(['login.html', 'signup.html', 'vendor-signup.html', 'forgot-password.html', 'reset-password.html', 'activate-account.html', 'agent-invitation.html', 'commercial-invitation.html', 'vendor-onboarding.html', 'vendor-quote.html', 'customer-quote.html', 'vendor-schedule.html', 'vendor-completion.html', 'customer-satisfaction.html', 'complete-request.html']);
   if (fileName.endsWith('.html') && !publicPages.has(fileName)) return serveProtectedPage(req, res, next);
-  if (['complete-request.html','vendor-completion.html','customer-satisfaction.html'].includes(fileName)) res.set({ 'Cache-Control': 'no-store, max-age=0', Pragma: 'no-cache' });
+  if (['signup.html','login.html','forgot-password.html','reset-password.html','activate-account.html','complete-request.html','vendor-completion.html','customer-satisfaction.html'].includes(fileName)) res.set({ 'Cache-Control': 'no-store, max-age=0', Pragma: 'no-cache' });
   return next();
 }, express.static(path.join(__dirname, '../pages'), { ...staticOptions, index: false }));
 app.get('/manifest.webmanifest', (_req, res) => {

@@ -4,7 +4,6 @@ require('dotenv').config({ path: path.join(__dirname, '.env') });
 const User = require('./models/User');
 const AccountAction = require('./models/AccountAction');
 const EmailOutbox = require('./models/EmailOutbox');
-const MfaChallenge = require('./models/MfaChallenge');
 
 async function run({ apply = process.argv.includes('--apply') } = {}) {
   await mongoose.connect(process.env.MONGODB_URI);
@@ -34,9 +33,6 @@ async function run({ apply = process.argv.includes('--apply') } = {}) {
         AccountAction.collection.createIndex({ expiresAt: 1 }, { name: 'expiresAt_1', expireAfterSeconds: 0 }),
         AccountAction.collection.createIndex({ email: 1, purpose: 1, status: 1, createdAt: -1 }, { name: 'email_1_purpose_1_status_1_createdAt_-1' }),
         AccountAction.collection.createIndex({ userId: 1, purpose: 1, status: 1 }, { name: 'userId_1_purpose_1_status_1' }),
-        MfaChallenge.collection.createIndex({ tokenHash: 1 }, { name: 'tokenHash_1', unique: true }),
-        MfaChallenge.collection.createIndex({ userId: 1 }, { name: 'userId_1' }),
-        MfaChallenge.collection.createIndex({ expiresAt: 1 }, { name: 'expiresAt_1', expireAfterSeconds: 0 }),
         EmailOutbox.collection.createIndex({ accountActionId: 1 }, { name: 'accountActionId_1' })
       ]);
     }

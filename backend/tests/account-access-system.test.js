@@ -6,10 +6,32 @@ const AccountAction = require('../models/AccountAction');
 const EmailOutbox = require('../models/EmailOutbox');
 const User = require('../models/User');
 const { decryptToken, encryptToken, hashToken, passwordError } = require('../utils/accountSecurity');
-const { totp, verifyTotp } = require('../utils/staffMfa');
 
 const root = path.resolve(__dirname, '../..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+
+test('recovery queues a usable activation for an invited staff member without a requested role', async t => {
+  const { requestRecoveryAction } = require('../utils/accountActions');
+  const user = new User({ email: 'staff@example.com', role: 'manager', credentialState: 'invited', isActive: false });
+  t.mock.method(User, 'findOne', () => ({ select: () => ({ lean: async () => user }) }));
+  t.mock.method(AccountAction, 'find', () => ({ select: () => ({ lean: async () => [] }) }));
+  let action;
+  t.mock.method(AccountAction, 'create', async data => {
+    action = new AccountAction(data);
+    await action.validate();
+    return action;
+  });
+  const queued = t.mock.method(EmailOutbox, 'create', async data => new EmailOutbox(data).validate());
+  await requestRecoveryAction({ email: user.email });
+  assert.equal(action.requestedPortal, 'crm');
+  assert.equal(action.purpose, 'activation');
+  const mail = queued.mock.calls[0].arguments[0];
+  assert.equal(mail.type, 'account_activation');
+  assert.equal(hashToken(decryptToken(mail.payload.encryptedActionToken)), action.tokenHash);
+  user.credentialState = 'disabled';
+  await requestRecoveryAction({ email: user.email });
+  assert.equal(queued.mock.callCount(), 1);
+});
 
 test('account actions store only hashed single-use activation and reset tokens', () => {
   assert.deepEqual(AccountAction.schema.path('purpose').enumValues, ['activation', 'password_reset']);
@@ -39,14 +61,27 @@ test('existing customer recovery routes to activation and profile claiming provi
   assert.match(actions, /claimState === 'verified_profile_claim'/);
 });
 
-test('staff login is gated by TOTP MFA before an authenticated session is created', () => {
-  const auth = read('backend/routes/auth.js');
-  const login = auth.split("router.post('/login'")[1].split("router.post('/mfa/verify'")[0];
-  assert.ok(login.indexOf('createChallenge(user)') < login.indexOf('createSession(user, res)'));
-  assert.match(auth, /consumeChallenge/);
-  const secret = 'JBSWY3DPEHPK3PXP'; const code = totp(secret, 1_700_000_000_000);
-  assert.equal(verifyTotp(secret, code, 1_700_000_000_000), true);
-  assert.equal(verifyTotp(secret, '000000', 1_700_000_000_000), false);
+test('staff login checks password and portal before issuing a session, including previously enrolled staff', async t => {
+  const sessions = require('../utils/authSessions');
+  const create = t.mock.method(sessions, 'createSession', async () => ({
+    csrfToken: 'test', lastActivityAt: new Date(), absoluteExpiresAt: new Date(Date.now() + 60000)
+  }));
+  const router = require('../routes/auth');
+  const login = router.stack.find(layer => layer.route?.path === '/login').route.stack[0].handle;
+  const user = { _id: 'staff', role: 'admin', isActive: true, mfa: { enabled: true }, comparePassword: async value => value === 'valid' };
+  t.mock.method(User, 'findOne', async () => user);
+  const res = { status(code) { this.code = code; return this; }, set() { return this; }, json(body) { this.body = body; } };
+  await login({ body: { password: 'wrong' } }, res);
+  assert.equal(res.code, 401);
+  await login({ body: { password: 'valid', requestedPortal: 'vendor' } }, res);
+  assert.equal(res.code, 403);
+  assert.equal(create.mock.callCount(), 0);
+  for (user.role of ['admin', 'manager', 'account_rep']) {
+    await login({ body: { password: 'valid', requestedPortal: 'crm' } }, res);
+    assert.equal(res.body.destination, '/pages/admin-dashboard.html');
+    assert.equal(res.body.csrfToken, 'test');
+  }
+  assert.equal(create.mock.callCount(), 3);
 });
 
 test('public recovery remains enumeration-safe and queued delivery has retry support', () => {

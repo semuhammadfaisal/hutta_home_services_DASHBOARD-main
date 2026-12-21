@@ -53,6 +53,7 @@ async function requestSignupAction({ name, email, requestedPortal, requestData, 
   const normalized = normalizedEmail(email);
   const existing = await User.findOne({ email: normalized }).select('_id role requestedRole requestedPortal isActive credentialState firstName').lean();
   if (existing) {
+    if (existing.credentialState === 'disabled' || (!existing.isActive && !['invited', 'pending_review'].includes(existing.credentialState))) return { accepted: true };
     if (existing.isActive) await createAction({ purpose: 'password_reset', email: normalized, requestedPortal: portalForRole(existing.role), userId: existing._id, requestData: { name: existing.firstName }, req });
     else await createAction({ purpose: 'activation', email: normalized, requestedPortal: existing.requestedPortal || portalForRole(existing.requestedRole || existing.role), userId: existing._id, requestData: { name: existing.firstName }, req });
     return { accepted: true };
@@ -79,7 +80,10 @@ async function requestRecoveryAction({ email, req }) {
     return;
   }
   if (user) {
-    await createAction({ purpose: 'activation', email: normalized, requestedPortal: user.requestedPortal || portalForRole(user.requestedRole), userId: user._id, requestData: { name: user.firstName, claimState: 'pending_request' }, req });
+    if (!['invited', 'pending_review'].includes(user.credentialState)) return;
+    const requestedPortal = user.requestedPortal || portalForRole(user.requestedRole || user.role);
+    if (!requestedPortal || requestedPortal === 'pending') return;
+    await createAction({ purpose: 'activation', email: normalized, requestedPortal, userId: user._id, requestData: { name: user.firstName, claimState: 'pending_request' }, req });
     return;
   }
   const matches = await exactCustomerMatches(normalized);
@@ -151,6 +155,9 @@ async function completeActivation({ token, password }) {
   let user;
   let active = false;
   const invitedUser = action.userId ? await User.findById(action.userId) : null;
+  if (action.userId && (!invitedUser || invitedUser.email !== action.email || !['invited', 'pending_review'].includes(invitedUser.credentialState))) {
+    throw Object.assign(new Error('This activation link is no longer valid'), { statusCode: 410 });
+  }
   if (invitedUser?.credentialState === 'invited' && invitedUser.role !== 'pending') {
     invitedUser.password = password; invitedUser.passwordSetAt = new Date(); invitedUser.emailVerifiedAt = new Date(); invitedUser.isActive = true; invitedUser.credentialState = 'active'; await invitedUser.save(); user = invitedUser; active = true;
   } else if (action.requestedPortal === 'residential' && action.customerId && action.requestData?.claimState === 'verified_profile_claim') {

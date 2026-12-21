@@ -9,7 +9,6 @@ const {
 } = require('../utils/authSessions');
 const { completeActivation, completePasswordReset, findAction, requestRecoveryAction, requestSignupAction } = require('../utils/accountActions');
 const { passwordError } = require('../utils/accountSecurity');
-const { createChallenge, consumeChallenge } = require('../utils/staffMfa');
 const AgentClientInvitation = require('../models/AgentClientInvitation');
 const { hashInvitationToken } = require('../utils/agentAccess');
 const CommercialUserInvitation = require('../models/CommercialUserInvitation');
@@ -147,11 +146,6 @@ router.post('/login', async (req, res) => {
       });
     }
 
-    if (actualPortal === 'crm') {
-      const challenge = await createChallenge(user);
-      return res.status(202).set('Cache-Control', 'no-store').json({ mfaRequired: true, ...challenge });
-    }
-
     const session = await createSession(user, res);
     req.authSession = session;
     req.authUser = user;
@@ -160,14 +154,6 @@ router.post('/login', async (req, res) => {
     console.error('Login error:', error);
     res.status(500).json({ message: 'Server error' });
   }
-});
-
-router.post('/mfa/verify', async (req, res) => {
-  try {
-    const result = await consumeChallenge(String(req.body.challengeToken || ''), req.body.code, req.body.recoveryCode);
-    const session = await createSession(result.user, res); req.authSession = session; req.authUser = result.user;
-    res.set('Cache-Control', 'no-store').json({ ...authenticateToken.sessionPayload(req, req.body.returnTo), recoveryCodes: result.enrolled ? result.recoveryCodes : undefined });
-  } catch (error) { res.status(error.statusCode || 500).json({ message: error.statusCode ? error.message : 'MFA verification failed' }); }
 });
 
 // Signup (public user registration)
@@ -366,6 +352,9 @@ router.post('/activation/complete', async (req, res) => {
   try {
     const result = await completeActivation({ token: String(req.body.token || ''), password: req.body.password });
     if (!result.active) return res.status(202).set('Cache-Control', 'no-store').json({ status: 'pending_review', message: 'Your email is verified. Your access request is pending review.' });
+    if (['admin', 'manager', 'account_rep'].includes(result.user.role)) {
+      return res.status(201).set('Cache-Control', 'no-store').json({ status: 'sign_in_required', destination: '/pages/login.html?portal=crm' });
+    }
     const session = await createSession(result.user, res); req.authSession = session; req.authUser = result.user;
     res.status(201).set('Cache-Control', 'no-store').json(authenticateToken.sessionPayload(req));
   } catch (error) {

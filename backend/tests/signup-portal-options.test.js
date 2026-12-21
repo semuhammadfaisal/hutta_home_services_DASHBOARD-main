@@ -31,10 +31,13 @@ test('public signup offers external portals only and keeps staff accounts privat
   assert.match(html, /vendorSignupFields/);
   assert.match(js, /vendorFields\.disabled = portal !== 'vendor'/);
   assert.match(js, /form\.reportValidity/);
+  assert.doesNotMatch(js, /getElementById\(['"](?:password|confirmPassword)['"]\)/);
+  assert.match(js, /vendor: 'Vendor Portal'/);
   assert.doesNotMatch(js, /requestedPortal === 'crm'|crmRoleGroup/);
   assert.match(js, /requestedPortal\n/);
   assert.match(js, /\.get\('portal'\)/);
   assert.match(read('assets/js/login-script.js'), /signup\.html\?portal=/);
+  assert.match(read('assets/js/login-script.js'), /signupFooter\.hidden = selectedPortal === 'crm'/);
 });
 
 test('requested customer portals are schema-valid and signup requires email activation before access', () => {
@@ -48,4 +51,7 @@ test('requested customer portals are schema-valid and signup requires email acti
   assert.match(auth, /requestSignupAction/);
   assert.match(auth, /status\(202\)/);
   assert.doesNotMatch(auth, /createSession|PropertyMembership\.create|CommercialMembership\.create|password\s*[,}]/);
+  const server = read('backend/server.js');
+  assert.match(server, /publicPages[\s\S]*activate-account\.html/);
+  assert.match(server, /Cache-Control', 'no-store, max-age=0'/);
 });

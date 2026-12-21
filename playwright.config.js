@@ -1,4 +1,5 @@
 const { defineConfig, devices } = require('@playwright/test');
+const localBrowser = process.env.SMPLFIX_E2E_CHANNEL ? { channel: process.env.SMPLFIX_E2E_CHANNEL } : {};
 
 module.exports = defineConfig({
   testDir: './e2e',
@@ -14,7 +15,7 @@ module.exports = defineConfig({
     video: 'retain-on-failure'
   },
   projects: [
-    { name: 'desktop-chromium', use: { ...devices['Desktop Chrome'] } },
-    { name: 'mobile-chromium', use: { ...devices['Pixel 7'] } }
+    { name: 'desktop-chromium', use: { ...devices['Desktop Chrome'], ...localBrowser } },
+    { name: 'mobile-chromium', use: { ...devices['Pixel 7'], ...localBrowser } }
   ]
 });

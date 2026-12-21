@@ -108,10 +108,13 @@ class LoginManager {
         const description = document.getElementById('portalDescription');
         const buttonText = document.querySelector('#loginBtn .submit-btn__text');
         const createAccountLink = document.getElementById('createAccountLink');
+        const signupFooter = createAccountLink?.closest('.auth-card__footer');
+        const selectedPortal = this.getSelectedPortal();
         if (subtitle) subtitle.textContent = portal.subtitle;
         if (description) description.textContent = portal.description;
         if (buttonText) buttonText.textContent = portal.button;
-        if (createAccountLink) createAccountLink.href = `/pages/signup.html?portal=${encodeURIComponent(this.getSelectedPortal())}`;
+        if (signupFooter) signupFooter.hidden = selectedPortal === 'crm';
+        if (createAccountLink && selectedPortal !== 'crm') createAccountLink.href = `/pages/signup.html?portal=${encodeURIComponent(selectedPortal)}`;
     }
 
 
@@ -144,11 +147,6 @@ class LoginManager {
             const requestedPortal = this.getSelectedPortal();
             const response = await window.APIService.login(email, password, params.get('returnTo') || selectedPortal.destination, requestedPortal);
 
-            if (response.mfaRequired) {
-                this.showLoading(false);
-                this.showMfaStep(response, params.get('returnTo') || selectedPortal.destination);
-                return;
-            }
             
             // Check if user has pending role
             if (response.user && response.user.role === 'pending') {
@@ -195,24 +193,6 @@ class LoginManager {
     validateCredentials(email, password) {
         // This will be handled by the backend API
         return true;
-    }
-
-    showMfaStep(challenge, returnTo) {
-        const currentForm = document.getElementById('loginForm');
-        const form = currentForm.cloneNode(false);
-        currentForm.replaceWith(form);
-        const setup = challenge.setupRequired === true;
-        form.innerHTML = `${setup ? `<div class="alert alert--info"><span><strong>Set up staff MFA</strong><br>In your authenticator app, add this setup key:<br><code id="mfaSetupSecret">${challenge.secret}</code></span></div>` : ''}<div class="field-group"><label for="mfaCode">${setup ? 'Authenticator verification code' : 'Authenticator code'}</label><div class="field-control"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i><input id="mfaCode" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required autofocus></div></div>${setup ? '' : '<div class="field-group"><label for="mfaRecoveryCode">Or use a recovery code</label><div class="field-control"><input id="mfaRecoveryCode" autocomplete="one-time-code" placeholder="Optional recovery code"></div></div>'}<div class="alert alert--error" id="mfaError" hidden role="alert"></div><button type="submit" class="submit-btn" id="mfaBtn"><span class="submit-btn__text">Verify and sign in</span><span class="submit-btn__arrow">→</span></button>`;
-        form.addEventListener('submit', async event => {
-            event.preventDefault(); const button = document.getElementById('mfaBtn'); const error = document.getElementById('mfaError'); button.disabled = true; error.hidden = true;
-            try {
-                const response = await window.APIService.verifyMfa(challenge.challengeToken, document.getElementById('mfaCode').value, document.getElementById('mfaRecoveryCode')?.value || '', returnTo);
-                if (response.recoveryCodes?.length) {
-                    form.innerHTML = `<div class="signup-success"><h2>Save your recovery codes</h2><p>Each code works once. Store them somewhere secure.</p><pre class="mfa-recovery-codes">${response.recoveryCodes.join('\n')}</pre><button class="submit-btn" type="button" id="mfaContinue">Continue to CRM</button></div>`;
-                    document.getElementById('mfaContinue').addEventListener('click', () => location.replace(response.destination));
-                } else location.replace(response.destination);
-            } catch (verificationError) { error.textContent = verificationError.message || 'Verification failed'; error.hidden = false; button.disabled = false; }
-        });
     }
 
     checkExistingSession() {
