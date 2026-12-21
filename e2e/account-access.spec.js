@@ -101,6 +101,26 @@ test('vendor signup opens the workspace', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('a legacy portal link accepts any authorized role and redirects immediately', async ({ page }) => {
+  await page.route('**/api/auth/login', async route => {
+    const data = route.request().postDataJSON();
+    expect(data.requestedPortal).toBeUndefined();
+    expect(data.rememberMe).toBe(true);
+    await route.fulfill({ json: { user: { role: 'commercial' }, csrfToken: 'test', destination: '/pages/commercial-portal.html' } });
+  });
+  await page.route('**/pages/commercial-portal.html', route => route.fulfill({ contentType: 'text/html', body: '<h1>Workspace</h1>' }));
+  await page.goto('/pages/login.html?portal=residential');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.locator('#errorText')).toContainText('email');
+  await page.locator('#email').fill('commercial@example.com');
+  await page.locator('#password').fill('sample login phrase');
+  await page.getByRole('button', { name: 'Show password' }).click();
+  await expect(page.locator('#password')).toHaveAttribute('type', 'text');
+  await page.locator('#rememberMe + span').click();
+  await page.locator('#password').press('Enter');
+  await expect(page.getByRole('heading', { name: 'Workspace' })).toBeVisible();
+});
+
 test('CRM password login opens the dashboard directly', async ({ page }) => {
   const errors = collectConsoleErrors(page);
   await page.route('**/api/auth/login', route => route.fulfill({ json: {
@@ -115,10 +135,12 @@ test('CRM password login opens the dashboard directly', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('CRM login keeps staff signup invitation-only', async ({ page }) => {
+test('login always links to external signup and ignores old portal preferences', async ({ page }) => {
   const errors = collectConsoleErrors(page);
   await page.goto('/pages/login.html?portal=crm');
-  await expect(page.locator('.auth-card__footer')).toBeHidden();
+  await expect(page.locator('#portalType')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Create an account' }).click();
+  await expect(page.locator('#signupPortal option[value="crm"]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

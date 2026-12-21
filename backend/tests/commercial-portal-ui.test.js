@@ -11,8 +11,8 @@ test('commercial login and protected routing are controlled by the authenticated
   const loginScript = read('assets/js/login-script.js');
   const auth = read('backend/middleware/auth.js');
   const server = read('backend/server.js');
-  assert.match(login, /<option value="commercial">Commercial Client Portal<\/option>/);
-  assert.match(loginScript, /commercial:\s*\{[\s\S]*destination: '\/pages\/commercial-portal\.html'/);
+  assert.doesNotMatch(login, /id="portalType"/);
+  assert.match(loginScript, /response\.destination/);
   assert.match(auth, /role === 'commercial'/);
   assert.match(auth, /new Set\(\['\/pages\/commercial-portal\.html', '\/commercial-portal\.html', '\/pages\/commercial-invitation\.html', '\/commercial-invitation\.html'\]\)/);
   assert.match(server, /resolved\.user\.role !== 'commercial'/);

@@ -15,6 +15,7 @@
     <link rel="stylesheet" href="../assets/css/smplfix-theme.css?v=20260804-final">
     <link rel="stylesheet" href="../assets/css/smplfix-components.css?v=20260804-final">
     <link rel="stylesheet" href="../assets/css/login-styles.css?v=20260907-portal-selector">
+    <link rel="stylesheet" href="../assets/css/login-split.css?v=unified-signin-1">
     <link rel="stylesheet" href="../assets/css/smplfix-layout.css?v=20260806-fluid-layout">
     <link rel="stylesheet" href="../assets/css/smplfix-forms.css?v=20260807-customer-backdrop">
     <link rel="stylesheet" href="../assets/css/smplfix-icons.css?v=20260807-icon-reliability">
@@ -31,6 +32,7 @@
             <header class="brand-stage__header">
                 <img class="brand-logo" src="../assets/images/smplfix-logo-reversed.png?v=20260806-login-contrast" alt="smplfix" width="696" height="400">
                 <span class="brand-context">Operations platform</span>
+                <a class="mobile-help" href="mailto:support@smplfix.com">Need help?</a>
             </header>
 
             <section class="brand-story">
@@ -58,45 +60,27 @@
             </section>
 
             <footer class="brand-stage__footer">
-                <span><i class="fa-solid fa-lock" aria-hidden="true"></i> Enterprise-grade security</span>
                 <span>smplfix &copy; 2026</span>
             </footer>
         </aside>
 
         <main class="auth-workspace">
             <header class="workspace-header">
-                <span>smplfix / SECURE ACCESS</span>
                 <a href="mailto:support@smplfix.com">Need help?</a>
             </header>
 
             <section class="auth-card form-card" aria-labelledby="loginTitle">
                 <header class="auth-card__header">
-                    <span class="auth-badge"><i class="fa-solid fa-lock" aria-hidden="true"></i> Secure sign-in</span>
-                    <h1 id="loginTitle">Welcome back.</h1>
-                    <p id="loginSubtitle">Sign in to continue to the SMPLfix CRM.</p>
+                    <h1 id="loginTitle">Welcome back</h1>
+                    <p id="loginSubtitle">Sign in to your SMPLfix account.</p>
                 </header>
 
-                <form id="loginForm" class="auth-form" novalidate>
-                    <div class="field-group portal-selector">
-                        <label for="portalType">Sign in to</label>
-                        <div class="field-control">
-                            <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
-                            <select id="portalType" name="portalType" aria-describedby="portalDescription securityRoutingNote">
-                                <option value="crm" selected>CRM — Internal team</option>
-                                <option value="residential">Residential Client Portal</option>
-                                <option value="real_estate_agent">Real Estate Agent Portal</option>
-                                <option value="commercial">Commercial Client Portal</option>
-                                <option value="vendor">Vendor Portal</option>
-                            </select>
-                        </div>
-                        <small id="portalDescription" aria-live="polite">Manage company operations, orders, vendors, and accounting.</small>
-                    </div>
-
+                <form id="loginForm" method="post" class="auth-form" novalidate>
                     <div class="field-group">
                         <label for="email">Email address</label>
                         <div class="field-control">
                             <i class="fa-regular fa-envelope" aria-hidden="true"></i>
-                            <input type="email" id="email" name="email" placeholder="you@company.com" autocomplete="email" aria-describedby="errorMessage" required>
+                            <input type="email" id="email" name="email" placeholder="you@example.com" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="errorMessage" required>
                         </div>
                     </div>
 
@@ -117,7 +101,7 @@
                     <label class="check-control">
                         <input type="checkbox" id="rememberMe" name="rememberMe">
                         <span class="check-control__box" aria-hidden="true"><i class="fa-solid fa-check"></i></span>
-                        <span>Keep me signed in on this device</span>
+                        <span>Remember me on this device</span>
                     </label>
 
                     <div class="alert alert--error" id="errorMessage" style="display:none" role="alert" aria-live="polite">
@@ -126,11 +110,10 @@
                     </div>
 
                     <button type="submit" class="submit-btn" id="loginBtn">
-                        <span class="submit-btn__text">Sign in to CRM</span>
+                        <span class="submit-btn__text">Sign in</span>
                         <span class="submit-btn__arrow" aria-hidden="true">&#8594;</span>
                         <i class="fa-solid fa-circle-notch fa-spin submit-btn__spinner" aria-hidden="true"></i>
                     </button>
-                    <p class="security-routing-note" id="securityRoutingNote"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Your account permissions securely determine the portal you can open.</p>
                 </form>
 
                 <footer class="auth-card__footer">
@@ -139,12 +122,11 @@
                 </footer>
             </section>
 
-            <p class="workspace-note"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Your session is encrypted and securely managed.</p>
         </main>
     </div>
 
-    <script src="../assets/js/api-service.js?v=20261221-auth-fix"></script>
-    <script src="../assets/js/login-script.js?v=portal-status-3"></script>
+    <script src="../assets/js/api-service.js?v=unified-signin-1"></script>
+    <script src="../assets/js/login-script.js?v=unified-signin-1"></script>
     <script src="../assets/js/icon-system.js?v=20260807-icon-reliability"></script>
 </body>
 </html>

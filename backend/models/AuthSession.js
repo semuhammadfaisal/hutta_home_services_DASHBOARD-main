@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const authSessionSchema = new mongoose.Schema({
   tokenHash: { type: String, required: true, unique: true, index: true },
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  rememberMe: { type: Boolean, default: false },
   csrfToken: { type: String, required: true },
   createdAt: { type: Date, required: true, default: Date.now },
   lastActivityAt: { type: Date, required: true, default: Date.now },

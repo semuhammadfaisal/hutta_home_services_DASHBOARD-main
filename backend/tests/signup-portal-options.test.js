@@ -38,7 +38,7 @@ test('public signup offers external portals only and keeps staff accounts privat
   assert.match(js, /window.location.replace\(session.destination\)/);
   assert.match(js, /\.get\('portal'\)/);
   assert.match(read('assets/js/login-script.js'), /signup\.html\?portal=/);
-  assert.match(read('assets/js/login-script.js'), /signupFooter\.hidden = selectedPortal === 'crm'/);
+  assert.doesNotMatch(read('assets/js/login-script.js'), /signupFooter|portalType/);
 });
 
 test('requested customer portals are schema-valid and signup opens an independent session', () => {

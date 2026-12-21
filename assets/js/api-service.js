@@ -289,10 +289,10 @@ class APIService {
         return this.request('/auth/activation/complete', { method: 'POST', body: JSON.stringify({ token, password }) });
     }
 
-    async login(email, password, returnTo = '', requestedPortal = '') {
+    async login(email, password, returnTo = '', rememberMe = false) {
         const response = await this.request('/auth/login', {
             method: 'POST',
-            body: JSON.stringify({ email, password, returnTo, requestedPortal })
+            body: JSON.stringify({ email, password, returnTo, rememberMe: rememberMe === true })
         });
         
         this.setSession(response);

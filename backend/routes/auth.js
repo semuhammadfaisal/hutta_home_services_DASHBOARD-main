@@ -146,7 +146,7 @@ router.post('/login', async (req, res) => {
       });
     }
 
-    const session = await createSession(user, res);
+    const session = await createSession(user, res, { rememberMe: req.body.rememberMe === true });
     req.authSession = session;
     req.authUser = user;
     res.set('Cache-Control', 'no-store').json(authenticateToken.sessionPayload(req, req.body.returnTo));

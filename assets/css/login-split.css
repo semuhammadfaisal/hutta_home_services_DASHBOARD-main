@@ -1,0 +1,56 @@
+/* Login only. Keep the shared signup and recovery layouts independent. */
+.login-page .auth-workspace {
+    grid-template-rows: 1fr auto 1fr;
+    grid-template-columns: minmax(0, 1fr);
+}
+.login-page .workspace-header {
+    align-self: start;
+    justify-content: flex-end;
+    font: 500 14px/1.5 var(--auth-font);
+    letter-spacing: normal;
+    text-transform: none;
+}
+.login-page .auth-card {
+    width: min(100%, 464px);
+    padding: clamp(28px, 3.5vw, 44px);
+    margin: 16px 0;
+    border-radius: 20px;
+    box-shadow: 0 12px 40px rgb(0 0 0 / 5%);
+}
+.login-page .auth-card h1 { margin: 0 0 10px; font-size: clamp(32px, 3vw, 40px); }
+.login-page .auth-card__header { margin-bottom: 30px; }
+.login-page .auth-card__header p { font-size: 16px; }
+.login-page .auth-form { gap: 20px; }
+.login-page .field-group { gap: 8px; }
+.login-page .field-group label,
+.login-page .field-heading a,
+.login-page .check-control,
+.login-page .auth-card__footer,
+.login-page .auth-card__footer a,
+.login-page .alert { font-size: 14px; }
+.login-page .field-heading { gap: 6px; flex-wrap: wrap; }
+.login-page .field-control input,
+.login-page .submit-btn { min-height: 52px; font-size: 16px; border-radius: 10px; }
+.login-page .field-control input::placeholder { color: #737378; }
+.login-page .password-toggle { right: 3px; width: 44px; height: 44px; }
+.login-page .auth-card__footer { flex-wrap: wrap; margin-top: 26px; border: 0; padding: 0; }
+.login-page .check-control { min-height: 24px; }
+.login-page .submit-btn__arrow { font-size: 20px; }
+.login-page :is(button, a):focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.login-page .submit-btn:focus-visible { outline-color: #161616; }
+.login-page .mobile-help { display: none; }
+@media (max-width: 920px) {
+    .login-page .brand-context, .login-page .workspace-header { display: none; }
+    .login-page .mobile-help { display: block; color: white; font-size: 14px; text-decoration: none; }
+    .login-page .auth-shell { grid-template-rows: auto 1fr; }
+    .login-page .brand-stage { min-height: 0; padding-block: 12px; }
+    .login-page .auth-workspace { min-height: 0; grid-template-rows: 1fr; padding-block: 20px; }
+    .login-page .auth-card { margin: 0; }
+}
+@media (max-width: 520px) {
+    .login-page .auth-card { padding: 28px 20px; border-radius: 16px; }
+    .login-page .auth-form { gap: 16px; }
+    .login-page .auth-card__header { margin-bottom: 24px; }
+    .login-page .auth-card__header p { font-size: 15px; }
+    .login-page .field-heading a { font-size: 13px; }
+}

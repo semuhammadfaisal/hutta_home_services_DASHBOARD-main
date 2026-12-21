@@ -51,13 +51,20 @@ function isSessionExpired(session, now = Date.now()) {
   );
 }
 
-async function createSession(user, res) {
+function sessionCookie(session, remaining) {
+  const options = cookieOptions(remaining);
+  if (!session.rememberMe) delete options.maxAge;
+  return options;
+}
+
+async function createSession(user, res, { rememberMe = false } = {}) {
   const now = new Date();
   const rawToken = crypto.randomBytes(32).toString('base64url');
   const tHash = hashToken(rawToken);
   const absoluteExpiresAt = new Date(now.getTime() + ABSOLUTE_TIMEOUT_MS);
   const expiresAt = new Date(now.getTime() + IDLE_TIMEOUT_MS);
   const session = await AuthSession.create({
+    rememberMe,
     tokenHash: tHash,
     userId: user._id,
     csrfToken: crypto.randomBytes(32).toString('base64url'),
@@ -66,7 +73,7 @@ async function createSession(user, res) {
     absoluteExpiresAt,
     expiresAt
   });
-  res.cookie(COOKIE_NAME, rawToken, cookieOptions(IDLE_TIMEOUT_MS));
+  res.cookie(COOKIE_NAME, rawToken, sessionCookie(session, IDLE_TIMEOUT_MS));
   return session;
 }
 
@@ -106,7 +113,7 @@ async function resolveSession(req, res, { touch = true } = {}) {
     IDLE_TIMEOUT_MS,
     new Date(session.absoluteExpiresAt).getTime() - now
   ));
-  if (touch) res.cookie(COOKIE_NAME, rawToken, cookieOptions(remaining));
+  if (touch) res.cookie(COOKIE_NAME, rawToken, sessionCookie(session, remaining));
 
   return { session, user };
 }
