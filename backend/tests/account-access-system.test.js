@@ -40,7 +40,7 @@ test('verified portal users enter immediately without granting unrelated propert
   t.mock.method(User, 'findOne', async () => null);
   t.mock.method(User.prototype, 'save', async function () { await this.validate(); return this; });
   let action;
-  t.mock.method(AccountAction, 'findOne', () => ({ select: async () => action }));
+  t.mock.method(AccountAction, 'findOneAndUpdate', async (_filter, update) => Object.assign(action, update.$set));
   for (const [portal, claimState] of [
     ['residential', 'new_request'], ['residential', 'staff_review_required'],
     ['commercial', 'new_request'], ['real_estate_agent', 'new_request']

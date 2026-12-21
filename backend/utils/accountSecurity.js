@@ -7,6 +7,7 @@ const COMMON_PASSWORDS = new Set([
 
 function passwordError(password) {
   if (typeof password !== 'string' || password.length < 12 || password.length > 128) return 'Password must be between 12 and 128 characters';
+  if (Buffer.byteLength(password, 'utf8') > 72) return 'Password must fit within 72 bytes. Try a shorter passphrase.';
   if (COMMON_PASSWORDS.has(password.toLowerCase()) || /^(.)\1{11,}$/.test(password)) return 'Choose a less common password or passphrase';
   return '';
 }

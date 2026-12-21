@@ -165,11 +165,7 @@ test('CSRF comparisons trust the canonical app origin and reject unconfigured or
   assert.equal(auth.isSameOrigin(request('https://evil.example.com')), false);
 });
 
-test('phase 1 performance: in-memory session cache and server optimizations are in place', () => {
-  const authSessions = require('../utils/authSessions');
-  assert.equal(typeof authSessions.clearSessionCache, 'function');
-  assert.equal(typeof authSessions.clearUserSessionCache, 'function');
-
+test('server uses configured connection pooling and static asset caching', () => {
   const server = read('backend/server.js');
   assert.match(server, /MONGODB_MAX_POOL_SIZE \|\| '30'/);
   assert.match(server, /ensureCoreIndexes\(\)/);

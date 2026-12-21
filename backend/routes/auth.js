@@ -124,9 +124,9 @@ async function syncNoteAuthorNames(user, previousEmail) {
 router.post('/login', async (req, res) => {
   try {
     const email = String(req.body.email || '').trim().toLowerCase();
-    const password = String(req.body.password || '');
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
     const requestedPortal = String(req.body.requestedPortal || '').trim();
-    const user = await User.findOne({ email, isActive: true, role: { $ne: 'pending' }, credentialState: { $ne: 'disabled' } });
+    const user = await User.findOne({ email, isActive: true, role: { $ne: 'pending' }, $or: [{ credentialState: 'active' }, { credentialState: { $exists: false } }] });
     if (!user) {
       return res.status(401).json({ message: 'Invalid credentials' });
     }
@@ -151,7 +151,7 @@ router.post('/login', async (req, res) => {
     req.authUser = user;
     res.set('Cache-Control', 'no-store').json(authenticateToken.sessionPayload(req, req.body.returnTo));
   } catch (error) {
-    console.error('Login error:', error);
+    console.error('Login error:', error?.name);
     res.status(500).json({ message: 'Server error' });
   }
 });
@@ -192,7 +192,7 @@ router.post('/signup', async (req, res) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || String(name).trim().length < 2) return res.status(400).json({ message: 'A valid name and email address are required' });
     return finishSignup(req, res, { name: String(name).trim(), email: normalizedEmail, requestedPortal });
   } catch (error) {
-    console.error('Signup error details:', error);
+    console.error('Signup failed:', error?.name);
     res.status(500).json({ message: 'Server error' });
   }
 });
@@ -220,7 +220,7 @@ router.post('/vendor-signup', async (req, res) => {
     } });
   } catch (error) {
     if (error?.code === 11000) return res.status(409).json({ message: 'This vendor login or vendor record already exists' });
-    res.status(error?.statusCode || (error?.name === 'ValidationError' ? 400 : 500)).json({ message: error?.message || 'Vendor account creation failed' });
+    res.status(error?.statusCode || (error?.name === 'ValidationError' ? 400 : 500)).json({ message: error.statusCode === 400 ? error.message : 'Vendor account creation failed' });
   }
 });
 
@@ -229,7 +229,7 @@ router.post('/vendor-signup', async (req, res) => {
 router.post('/residential-invite-signup', async (req, res) => {
   try {
     if (!agentPortalEnabled()) return res.status(404).json({ message: 'The real estate agent portal is not available' });
-    const name = String(req.body?.name || '').trim(); const email = String(req.body?.email || '').trim().toLowerCase(); const password = String(req.body?.password || ''); const token = String(req.body?.token || '');
+    const name = String(req.body?.name || '').trim(); const email = String(req.body?.email || '').trim().toLowerCase(); const password = req.body?.password; const token = String(req.body?.token || '');
     const policyError = passwordError(password);
     if (name.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || policyError || !/^[A-Za-z0-9_-]{32,100}$/.test(token)) return res.status(400).json({ message: policyError || 'Name, valid email, secure password, and invitation token are required' });
     const invitation = await AgentClientInvitation.findOne({ tokenHash: hashInvitationToken(token), homeownerEmail: email, status: 'pending', expiresAt: { $gt: new Date() } }).lean();
@@ -242,8 +242,8 @@ router.post('/residential-invite-signup', async (req, res) => {
     res.status(201).set('Cache-Control', 'no-store').json(authenticateToken.sessionPayload(req, '/pages/agent-invitation.html'));
   } catch (error) {
     if (error?.code === 11000) return res.status(409).json({ message: 'An account already exists for this email. Sign in to continue.', code: 'EXISTING_ACCOUNT' });
-    console.error('Residential invitation signup error:', error?.name || 'Error', error?.message || '');
-    res.status(error?.name === 'ValidationError' ? 400 : 500).json({ message: error?.name === 'ValidationError' ? error.message : 'Account creation failed' });
+    console.error('Residential invitation signup error:', error?.name || 'Error');
+    res.status(error?.name === 'ValidationError' ? 400 : 500).json({ message: error?.name === 'ValidationError' ? 'Check your account details.' : 'Account creation failed' });
   }
 });
 
@@ -259,7 +259,7 @@ router.post('/commercial-invitation/preview', async (req, res) => {
 
 router.post('/commercial-invite-signup', async (req, res) => {
   try {
-    const name = String(req.body?.name || '').trim(); const email = String(req.body?.email || '').trim().toLowerCase(); const password = String(req.body?.password || ''); const token = String(req.body?.token || '');
+    const name = String(req.body?.name || '').trim(); const email = String(req.body?.email || '').trim().toLowerCase(); const password = req.body?.password; const token = String(req.body?.token || '');
     const policyError = passwordError(password);
     if (name.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || policyError || !/^[A-Za-z0-9_-]{32,100}$/.test(token)) return res.status(400).json({ message: policyError || 'Name, matching email, secure password, and invitation token are required' });
     const invitation = await CommercialUserInvitation.findOne({ tokenHash: hashCommercialInvitationToken(token), email, status: 'pending', expiresAt: { $gt: new Date() } }).lean();
@@ -295,12 +295,13 @@ router.put('/profile', authenticateToken, async (req, res) => {
 
     const previousEmail = user.email;
     if (email !== previousEmail) {
-      const currentPassword = String(req.body.currentPassword || '');
+      const currentPassword = typeof req.body.currentPassword === 'string' ? req.body.currentPassword : '';
       if (!currentPassword || !(await user.comparePassword(currentPassword))) {
         throw profileError('Current password is required to change your email address');
       }
     }
 
+    if (email !== previousEmail) user.emailVerifiedAt = undefined;
     user.email = email;
     user.firstName = firstName;
     user.lastName = lastName;
@@ -324,7 +325,7 @@ router.put('/profile', authenticateToken, async (req, res) => {
     if (error.statusCode || error.name === 'ValidationError') {
       return res.status(error.statusCode || 400).json({ message: error.message });
     }
-    console.error('Profile update error:', error);
+    console.error('Profile update error:', error?.name);
     res.status(500).json({ message: 'Server error' });
   }
 });
@@ -336,7 +337,7 @@ router.post('/forgot-password', async (req, res) => {
     if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) await requestRecoveryAction({ email, req });
     res.status(202).set('Cache-Control', 'no-store').json({ message: 'If the address is eligible, recovery instructions will be sent.' });
   } catch (error) {
-    console.error('Forgot password error:', error);
+    console.error('Forgot password error:', error?.name);
     res.status(500).json({ message: 'Server error' });
   }
 });
@@ -390,8 +391,8 @@ router.post('/logout', authenticateToken, async (req, res, next) => {
 
 router.post('/change-password', authenticateToken, async (req, res, next) => {
   try {
-    const currentPassword = String(req.body.currentPassword || '');
-    const newPassword = String(req.body.newPassword || '');
+    const currentPassword = typeof req.body.currentPassword === 'string' ? req.body.currentPassword : '';
+    const newPassword = req.body.newPassword;
     const policyError = passwordError(newPassword);
     if (policyError) return res.status(400).json({ message: policyError });
     if (!(await req.authUser.comparePassword(currentPassword))) {

@@ -92,6 +92,16 @@ async function requestRecoveryAction({ email, req }) {
   }
 }
 
+// Claim the link before modifying credentials. Concurrent submissions cannot both succeed.
+function consumeAction(token, purpose) {
+  const now = new Date();
+  return AccountAction.findOneAndUpdate(
+    { tokenHash: hashToken(token), purpose, status: 'pending', expiresAt: { $gt: now } },
+    { $set: { status: 'consumed', consumedAt: now, tokenHash: hashToken(generateToken()) } },
+    { new: true }
+  );
+}
+
 async function findAction(rawToken, purpose) {
   const action = await AccountAction.findOne({ tokenHash: hashToken(rawToken), purpose, status: 'pending', expiresAt: { $gt: new Date() } }).select('+tokenHash');
   if (!action) return null;
@@ -169,7 +179,7 @@ async function provisionVendor(action, password, verified = true) {
 async function completeActivation({ token, password }) {
   const policyError = passwordError(password);
   if (policyError) throw Object.assign(new Error(policyError), { statusCode: 400 });
-  const action = await findAction(token, 'activation');
+  const action = await consumeAction(token, 'activation');
   if (!action) throw Object.assign(new Error('This activation link is invalid, expired, or already used'), { statusCode: 410 });
   if (await User.exists({ email: action.email, isActive: true })) throw Object.assign(new Error('An active account already exists. Use password recovery instead.'), { statusCode: 409 });
 
@@ -207,20 +217,30 @@ async function completeActivation({ token, password }) {
     user.credentialState = 'active';
     await user.save();
   }
-  action.status = 'consumed'; action.consumedAt = new Date(); action.tokenHash = hashToken(generateToken()); await action.save();
   return { user, active, requestedPortal: action.requestedPortal };
 }
 
 async function completePasswordReset({ token, password }) {
   const policyError = passwordError(password);
   if (policyError) throw Object.assign(new Error(policyError), { statusCode: 400 });
-  const action = await findAction(token, 'password_reset');
+  const action = await consumeAction(token, 'password_reset');
   if (!action) throw Object.assign(new Error('This reset link is invalid, expired, or already used'), { statusCode: 410 });
-  const user = await User.findOne({ _id: action.userId, email: action.email, isActive: true });
+  const eligible = {
+    _id: action.userId, email: action.email, isActive: true,
+    $or: [{ credentialState: 'active' }, { credentialState: { $exists: false } }],
+    $and: [{ $or: [{ passwordSetAt: null }, { passwordSetAt: { $lt: action.createdAt } }] }]
+  };
+  const user = await User.findOne(eligible);
   if (!user) throw Object.assign(new Error('This reset link is invalid, expired, or already used'), { statusCode: 410 });
-  user.password = password; user.passwordSetAt = new Date(); user.credentialState = 'active'; await user.save();
-  action.status = 'consumed'; action.consumedAt = new Date(); action.tokenHash = hashToken(generateToken()); await action.save();
-  await cancelPriorActions({ email: user.email, purpose: 'password_reset', userId: user._id });
+  // Repeat the eligibility check at write time in case the account changed while hashing.
+  user.$where = eligible;
+  user.password = password;
+  user.passwordSetAt = new Date();
+  user.emailVerifiedAt = user.passwordSetAt;
+  await user.save();
+  // Old links are also rejected by passwordSetAt if outbox cleanup fails.
+  await cancelPriorActions({ email: user.email, purpose: 'password_reset', userId: user._id })
+    .catch(() => console.warn('Password reset notification cleanup deferred'));
   return user;
 }
 

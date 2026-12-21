@@ -10,7 +10,7 @@ test('commercial password setup saves an active account and issues a portal sess
   const router = require('../routes/auth');
   const complete = router.stack.find(layer => layer.route?.path === '/activation/complete').route.stack[0].handle;
   const action = { email: 'new@example.com', requestedPortal: 'commercial', requestData: { name: 'New Customer' }, save: async () => {} };
-  t.mock.method(AccountAction, 'findOne', () => ({ select: async () => action }));
+  t.mock.method(AccountAction, 'findOneAndUpdate', async (_filter, update) => Object.assign(action, update.$set));
   t.mock.method(User, 'exists', async () => false);
   t.mock.method(User, 'findOne', async () => null);
   let saved;

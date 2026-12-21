@@ -44,12 +44,21 @@ process.on('unhandledRejection', (reason, promise) => {
   console.error(' Unhandled Rejection at:', promise, 'reason:', reason);
 });
 
+app.use((_req, res, next) => {
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('Referrer-Policy', 'no-referrer');
+  if (/\/(?:login|signup|vendor-signup|activate-account|reset-password|forgot-password)\.html$/i.test(_req.path)) {
+    res.set('Content-Security-Policy', "frame-ancestors 'none'; base-uri 'self'; form-action 'self'");
+  }
+  next();
+});
+
 // CORS configuration
 app.use(cors({
   origin: [
-    'http://localhost:3000',
-    'http://localhost:5500',
-    'http://127.0.0.1:5500',
+    ...(process.env.NODE_ENV === 'production' ? [] : [
+      'http://localhost:3000', 'http://localhost:5500', 'http://127.0.0.1:5500'
+    ]),
     CANONICAL_PUBLIC_APP_URL,
     PUBLIC_APP_URL
   ],
@@ -74,7 +83,11 @@ const apiLimiter = rateLimit({
   message: { message: 'Too many requests, please try again later.' }
 });
 
+app.use('/api/auth', require('./middleware/authRequest'));
 app.use('/api/auth/login', authRouteLimiter);
+app.use('/api/auth/commercial-invite-signup', authRouteLimiter);
+app.use('/api/auth/commercial-invitation', authRouteLimiter);
+app.use('/api/auth/change-password', authRouteLimiter);
 app.use('/api/auth/signup', authRouteLimiter);
 app.use('/api/auth/vendor-signup', authRouteLimiter);
 app.use('/api/auth/residential-invite-signup', authRouteLimiter);
@@ -84,6 +97,13 @@ app.use('/api/auth/activation', authRouteLimiter);
 app.use('/api/', apiLimiter);
 app.use('/api/auth/residential-invite-signup', requireAgentPortalEnabled);
 app.use(['/api/agent', '/api/agent-admin', '/api/residential/agent-invitations'], requireAgentPortalEnabled);
+
+// Bound credentials before the larger application body parsers. Profile avatar uploads use PUT.
+const parseAuthBody = express.json({ limit: '32kb' });
+app.use('/api/auth', (req, res, next) => {
+  if (req.method !== 'POST') return next();
+  return parseAuthBody(req, res, next);
+});
 
 // Body parsers
 app.use(express.json({
@@ -396,6 +416,12 @@ app.get('*', (req, res) => {
 
 // Global error handler
 app.use((err, req, res, next) => {
+  // Never log malformed authentication bodies, tokens or passwords.
+  if (/^\/api\/auth(?:\/|$)/i.test(req.path)) {
+    const status = [400, 401, 403, 413, 415, 429].includes(err.status) ? err.status : 500;
+    console.error('Authentication request failed', status);
+    return res.status(status).json({ message: status === 413 ? 'Request too large' : 'Authentication request failed' });
+  }
   const websiteIntakeRequest = String(req.originalUrl || '').split('?')[0].startsWith('/api/integrations/website-requests');
   if (websiteIntakeRequest) {
     console.error(' Website intake request error:', err?.name || 'request_error');
