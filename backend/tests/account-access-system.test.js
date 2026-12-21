@@ -33,7 +33,7 @@ test('recovery queues a usable activation for an invited staff member without a 
   assert.equal(queued.mock.callCount(), 1);
 });
 
-test('verified residential users enter immediately without granting unrelated property access', async t => {
+test('verified portal users enter immediately without granting unrelated property access', async t => {
   const { completeActivation } = require('../utils/accountActions');
   const membership = t.mock.method(require('../models/PropertyMembership'), 'bulkWrite', async () => {});
   t.mock.method(User, 'exists', async () => false);
@@ -41,19 +41,28 @@ test('verified residential users enter immediately without granting unrelated pr
   t.mock.method(User.prototype, 'save', async function () { await this.validate(); return this; });
   let action;
   t.mock.method(AccountAction, 'findOne', () => ({ select: async () => action }));
-  for (const [portal, claimState, active] of [
-    ['residential', 'new_request', true], ['residential', 'staff_review_required', true],
-    ['commercial', 'new_request', false], ['real_estate_agent', 'new_request', false]
+  for (const [portal, claimState] of [
+    ['residential', 'new_request'], ['residential', 'staff_review_required'],
+    ['commercial', 'new_request'], ['real_estate_agent', 'new_request']
   ]) {
     action = { email: 'new@example.com', requestedPortal: portal, requestData: { name: 'New Customer', claimState }, save: async () => {} };
     const result = await completeActivation({ token: 'sample', password: 'sample passphrase' });
-    assert.equal(result.active, active);
-    assert.equal(result.user.isActive, active);
-    assert.equal(result.user.role, active ? 'residential' : 'pending');
-    assert.equal(result.user.credentialState, active ? 'active' : 'pending_review');
+    assert.equal(result.active, true);
+    assert.equal(result.user.isActive, true);
+    assert.equal(result.user.role, portal);
+    assert.equal(result.user.credentialState, 'active');
     assert.equal(action.status, 'consumed');
   }
   assert.equal(membership.mock.callCount(), 0);
+  action = { email: 'new@example.com', requestedPortal: 'crm' };
+  await assert.rejects(completeActivation({ token: 'sample', password: 'sample passphrase' }), /Invalid activation portal/);
+});
+
+test('portal registration and the user directory have no account approval queue', () => {
+  assert.doesNotMatch(read('assets/js/dashboard-script.js'), /approveUserRole|pendingUsersCount/);
+  assert.doesNotMatch(read('assets/js/portal-accounts-admin.js'), /pendingApprovals/);
+  assert.doesNotMatch(read('assets/js/signup-script.js'), /staff will review/i);
+  assert.doesNotMatch(read('pages/activate-account.html'), /pendingCard/);
 });
 
 test('account actions store only hashed single-use activation and reset tokens', () => {

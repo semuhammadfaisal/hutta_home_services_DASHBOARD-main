@@ -106,7 +106,7 @@ test('profile modal loads fresh data and separates profile and password transact
   assert.match(styles, /body #profileModal \.profile-form,[\s\S]*?display: block !important/);
   assert.match(styles, /width: min\(920px, calc\(100vw - 48px\)\) !important/);
   assert.match(dashboard, /document\.body\.classList\.add\('profile-modal-open'\)/);
-  assert.match(html, /dashboard-script\.js\?v=20261010-autopilot-confirm-work/);
+  assert.match(html, /dashboard-script\.js\?v=portal-status-3/);
 });
 
 test('sensitive modules and notification mutations have server-side ownership checks', () => {

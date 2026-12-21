@@ -148,12 +148,6 @@ class LoginManager {
             const response = await window.APIService.login(email, password, params.get('returnTo') || selectedPortal.destination, requestedPortal);
 
             
-            // Check if user has pending role
-            if (response.user && response.user.role === 'pending') {
-                this.showError('Your account is pending approval. Please contact an administrator.');
-                this.showLoading(false);
-                return;
-            }
 
             const verifiedPortal = ['admin', 'manager', 'account_rep'].includes(response.user?.role)
                 ? 'crm'

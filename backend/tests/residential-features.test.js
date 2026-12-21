@@ -89,7 +89,7 @@ test('staff can reply to a customer portal message from CRM order notes', async 
   assert.match(styles, /\.note-reply-btn/);
   assert.match(styles, /\.note-reply-context/);
   assert.match(adminPage, /detail-pages\.css\?v=20261010-order-message-reply/);
-  assert.match(adminPage, /dashboard-script\.js\?v=20261010-autopilot-confirm-work/);
+  assert.match(adminPage, /dashboard-script\.js\?v=portal-status-3/);
 
   await new ResidentialMessage({ propertyId: oid(), customerId: oid(), orderId: oid(), senderUserId: oid(), senderType: 'staff', body: 'Your appointment is confirmed.' }).validate();
 });

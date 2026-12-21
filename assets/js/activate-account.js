@@ -25,7 +25,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     try {
       const response = await window.APIService.completeActivation(token, password);
       history.replaceState(null, '', location.pathname);
-      if (response.status === 'pending_review') { card.hidden = true; document.getElementById('pendingCard').hidden = false; return; }
       const destination = typeof response.destination === 'string' && response.destination.startsWith('/') && !response.destination.startsWith('//') ? response.destination : '/pages/login.html';
       location.replace(destination);
     } catch (activationError) {

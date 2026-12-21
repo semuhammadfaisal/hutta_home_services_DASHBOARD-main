@@ -351,7 +351,6 @@ router.post('/activation/preview', async (req, res) => {
 router.post('/activation/complete', async (req, res) => {
   try {
     const result = await completeActivation({ token: String(req.body.token || ''), password: req.body.password });
-    if (!result.active) return res.status(202).set('Cache-Control', 'no-store').json({ status: 'pending_review', message: 'Your email is verified. Your access request is pending review.' });
     if (['admin', 'manager', 'account_rep'].includes(result.user.role)) {
       return res.status(201).set('Cache-Control', 'no-store').json({ status: 'sign_in_required', destination: '/pages/login.html?portal=crm' });
     }

@@ -143,12 +143,11 @@ router.get('/overview', async (_req, res, next) => {
       VendorPortalMembership.distinct('vendorId', { userId: { $in: vendorUserIds } })
     ]);
     const signedUpVendorIds = [...new Set([...selfSignupVendorIds, ...memberLinkedVendorIds].map(id))];
-    const [residential, commercial, agents, vendors, pendingUsers, setupRequests, vendorWarnings, agentExpiring, accountsWithoutProperties, activeMembers, unassignedOrders, recentPortalOrders] = await Promise.all([
+    const [residential, commercial, agents, vendors, setupRequests, vendorWarnings, agentExpiring, accountsWithoutProperties, activeMembers, unassignedOrders, recentPortalOrders] = await Promise.all([
       Customer.countDocuments({ _id: { $in: residentialCustomerIds } }),
       CommercialOrganization.countDocuments({ _id: { $in: commercialOrganizationIds } }),
       User.countDocuments({ role: 'real_estate_agent' }),
       Vendor.countDocuments({ _id: { $in: signedUpVendorIds } }),
-      User.countDocuments({ role: 'pending' }),
       require('../models/CommercialSetupRequest').countDocuments({ status: 'pending' }),
       Vendor.countDocuments({ _id: { $in: signedUpVendorIds }, $or: [{ insuranceExpirationDate: { $lte: soon } }, { rocLicenseExpirationDate: { $lte: soon } }, { portalStatus: 'compliance_incomplete' }] }),
       RealEstateTransaction.countDocuments({ status: 'active', accessEndsAt: { $gt: now, $lte: soon } }),
@@ -158,7 +157,7 @@ router.get('/overview', async (_req, res, next) => {
       Order.find({ source: { $in: ['residential_portal', 'agent_portal', 'commercial_portal'] } }).select('_id orderId requestReference customerId propertyId service source status workflowStatus priority createdAt').sort({ createdAt: -1 }).limit(12).lean()
     ]);
     const [pendingActivations, failedAccountEmails] = await Promise.all([AccountAction.countDocuments({ purpose: 'activation', status: 'pending', expiresAt: { $gt: now } }), EmailOutbox.countDocuments({ type: { $in: ['account_activation', 'password_reset', 'account_approved', 'account_security_alert'] }, status: 'permanently_failed' })]);
-    res.json({ totals: { residential, commercial, agents, vendors, activeMembers }, attention: { pendingApprovals: pendingUsers, pendingActivations, failedAccountEmails, commercialSetupRequests: setupRequests, vendorComplianceWarnings: vendorWarnings, agentAccessExpiringSoon: agentExpiring, accountsWithoutProperties, unassignedOrders }, recentPortalOrders: recentPortalOrders.map(safeOrder), capabilities: { canManage: MANAGE_ROLES.has(_req.user.role) } });
+    res.json({ totals: { residential, commercial, agents, vendors, activeMembers }, attention: { pendingActivations, failedAccountEmails, commercialSetupRequests: setupRequests, vendorComplianceWarnings: vendorWarnings, agentAccessExpiringSoon: agentExpiring, accountsWithoutProperties, unassignedOrders }, recentPortalOrders: recentPortalOrders.map(safeOrder), capabilities: { canManage: MANAGE_ROLES.has(_req.user.role) } });
   } catch (error) { next(error); }
 });
 

@@ -171,16 +171,19 @@ async function completeActivation({ token, password }) {
     }
     const name = String(action.requestData?.name || existing?.firstName || 'Account User').trim().split(/\s+/);
     user = existing || new User({ email: action.email, firstName: name.shift() || 'Account', lastName: name.join(' ') || 'User' });
-    // Residential login alone grants no property memberships or customer records.
-    active = action.requestedPortal === 'residential';
+    // Public activation grants a login only. Data access requires separate memberships.
+    if (!['residential', 'real_estate_agent', 'commercial'].includes(action.requestedPortal)) {
+      throw Object.assign(new Error('Invalid activation portal'), { statusCode: 400 });
+    }
+    active = true;
     user.password = password;
     user.passwordSetAt = new Date();
     user.emailVerifiedAt = new Date();
-    user.role = active ? 'residential' : 'pending';
+    user.role = action.requestedPortal;
     user.requestedRole = action.requestedPortal;
     user.requestedPortal = action.requestedPortal;
-    user.isActive = active;
-    user.credentialState = active ? 'active' : 'pending_review';
+    user.isActive = true;
+    user.credentialState = 'active';
     await user.save();
   }
   action.status = 'consumed'; action.consumedAt = new Date(); action.tokenHash = hashToken(generateToken()); await action.save();

@@ -72,7 +72,7 @@ class APIService {
         
         // Request deduplication - prevent duplicate simultaneous requests
         const cacheKey = `${options.method || 'GET'}:${endpoint}`;
-        const cacheableGet = (!options.method || options.method === 'GET') && !endpoint.startsWith('/auth/');
+        const cacheableGet = (!options.method || options.method === 'GET') && !endpoint.startsWith('/auth/') && options.cache !== 'no-store';
         if (this.pendingRequests.has(cacheKey)) {
             return this.pendingRequests.get(cacheKey);
         }
@@ -150,7 +150,7 @@ class APIService {
                 // Cache successful GET requests
                 if (cacheableGet) {
                     this.requestCache.set(cacheKey, { data, timestamp: Date.now() });
-                } else {
+                } else if (method !== 'GET') {
                     // Clear cache on mutations
                     this.clearCache();
                 }
@@ -1418,7 +1418,7 @@ class APIService {
 
     // Users (Admin only)
     async getUsers() {
-        const raw = await this.request('/users?limit=2000');
+        const raw = await this.request('/users?limit=2000', { cache: 'no-store' });
         return this.unwrapListPayload(raw);
     }
 

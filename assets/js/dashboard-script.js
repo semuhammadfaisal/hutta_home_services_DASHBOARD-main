@@ -11240,6 +11240,10 @@ window.openOrdersSection = function() {
 };
 
 // User Management Functions
+document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && document.querySelector('#users.active')) loadUsersSection();
+});
+
 async function loadUsersSection() {
     try {
         const users = await window.APIService.getUsers();
@@ -11254,10 +11258,7 @@ function renderUsersTable(users) {
     const tbody = document.getElementById('usersTableBody');
     
     // Update stats
-    const pendingCount = users.filter(u => u.role === 'pending').length;
-    const activeCount = users.filter(u => u.role !== 'pending').length;
-    
-    document.getElementById('pendingUsersCount').textContent = pendingCount;
+    const activeCount = users.filter(u => u.isActive && u.role !== 'pending' && u.credentialState !== 'disabled').length;
     document.getElementById('activeUsersCount').textContent = activeCount;
     
     if (!users || users.length === 0) {
@@ -11277,8 +11278,9 @@ function renderUsersTable(users) {
         const fullName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'Unknown';
         const userId = `#${user._id.substring(0, 8).toUpperCase()}`;
         const signupDate = formatDisplayDate(user.createdAt);
-        const isPending = user.role === 'pending';
-        const requestedRoleName = user.requestedRole ? user.requestedRole.replace('_', ' ') : 'Not specified';
+        const isActive = user.isActive && user.role !== 'pending' && user.credentialState !== 'disabled';
+        const status = isActive ? 'Active' : user.credentialState === 'invited' ? 'Invited' : 'Inactive';
+        const staff = ['admin', 'manager', 'account_rep'].includes(user.role);
         
         return `
         <tr>
@@ -11292,41 +11294,25 @@ function renderUsersTable(users) {
             </td>
             <td><span class="user-email">${user.email}</span></td>
             <td>
-                <span class="role-badge ${user.role}">${user.role.replace('_', ' ')}</span>
-                ${isPending && user.requestedRole ? `<span class="requested-role">Wants: ${requestedRoleName}</span>` : ''}
+                <span class="role-badge ${user.role}">${user.role.replaceAll('_', ' ')}</span>
             </td>
             <td><span class="user-date-cell">${signupDate}</span></td>
             <td>
-                <span class="status-badge ${isPending ? 'pending' : 'active'}">
-                    <i class="fas fa-${isPending ? 'clock' : 'check-circle'}"></i>
-                    ${isPending ? 'Pending' : 'Active'}
+                <span class="status-badge ${isActive ? 'active' : 'pending'}">
+                    <i class="fas fa-${isActive ? 'check-circle' : 'clock'}"></i>
+                    ${status}
                 </span>
             </td>
             <td>
-                <div class="user-actions ${isPending ? 'is-pending' : 'is-active'}">
-                    ${isPending ? `
-                        ${user.requestedRole ? `
-                            <button class="btn-assign-role approve" onclick="approveUserRole('${user._id}', '${user.requestedRole}')" title="Approve requested role">
-                                <i class="fas fa-check"></i> Approve
-                            </button>
-                        ` : ''}
-                        <select class="role-select" id="role-${user._id}">
-                            <option value="">Or assign...</option>
-                            <option value="admin">Admin</option>
-                            <option value="manager">Manager</option>
-                            <option value="account_rep">Account Rep</option>
-                        </select>
-                        <button class="btn-assign-role" onclick="assignUserRole('${user._id}')" title="Assign selected role">
-                            <i class="fas fa-user-check"></i> Assign
-                        </button>
-                    ` : `
+                <div class="user-actions is-active">
+                    ${staff && isActive ? `
                         <select class="role-select" id="role-${user._id}" onchange="changeUserRole('${user._id}')">
                             <option value="admin" ${user.role === 'admin' ? 'selected' : ''}>Admin</option>
                             <option value="manager" ${user.role === 'manager' ? 'selected' : ''}>Manager</option>
                             <option value="account_rep" ${user.role === 'account_rep' ? 'selected' : ''}>Account Rep</option>
                         </select>
-                    `}
-                    <button class="action-btn delete" onclick="deleteUser('${user._id}')" title="Delete User" aria-label="Delete user">
+                    ` : ''}
+                    <button type="button" class="action-btn delete" onclick="deleteUser('${user._id}', this)" title="Delete User" aria-label="Delete user">
                         <i class="fas fa-trash" aria-hidden="true"></i>
                     </button>
                 </div>
@@ -11334,24 +11320,6 @@ function renderUsersTable(users) {
         </tr>
     `;
     }).join('');
-}
-
-async function assignUserRole(userId) {
-    const roleSelect = document.getElementById(`role-${userId}`);
-    const role = roleSelect.value;
-    
-    if (!role) {
-        showToast('Please select a role', 'error');
-        return;
-    }
-    
-    try {
-        const assignedUser = await window.APIService.assignUserRole(userId, role);
-        showToast((assignedUser.agentApprovalEmail || assignedUser.commercialApprovalEmail)?.status === 'failed' ? 'Account access approved, but email delivery failed. Check email configuration and assign again to retry.' : 'Role assigned. The user must sign out and sign in to see changes.', (assignedUser.agentApprovalEmail || assignedUser.commercialApprovalEmail)?.status === 'failed' ? 'error' : 'success');
-        await loadUsersSection();
-    } catch (error) {
-        showToast('Failed to assign role: ' + error.message, 'error');
-    }
 }
 
 async function changeUserRole(userId) {
@@ -11373,121 +11341,63 @@ async function changeUserRole(userId) {
     }
 }
 
-async function approveUserRole(userId, requestedRole) {
-    if (!confirm(`Approve user's request for ${requestedRole.replace('_', ' ')} role?`)) {
-        return;
-    }
-    
-    try {
-        const assignedUser = await window.APIService.assignUserRole(userId, requestedRole);
-        showToast((assignedUser.agentApprovalEmail || assignedUser.commercialApprovalEmail)?.status === 'failed' ? 'Account access approved, but email delivery failed. Check email configuration and assign again to retry.' : 'User approved. They can now sign in with their requested role.', (assignedUser.agentApprovalEmail || assignedUser.commercialApprovalEmail)?.status === 'failed' ? 'error' : 'success');
-        await loadUsersSection();
-    } catch (error) {
-        showToast('Failed to approve user: ' + error.message, 'error');
-    }
-}
-
-async function deleteUser(userId) {
-    showConfirmModal(
-        'Delete User',
-        'Are you sure you want to delete this user?',
-        'This action cannot be undone. The user will be permanently removed from the system.',
-        async () => {
-            try {
-                await window.APIService.deleteUser(userId);
-                showToast('User deleted.', 'success');
-                await loadUsersSection();
-            } catch (error) {
-                showToast('Failed to delete user: ' + error.message, 'error');
-            }
-        }
-    );
-}
-
-// Custom Confirmation Modal
-function showConfirmModal(title, message, warning, onConfirm) {
-    // Remove existing modal if any
-    const existingModal = document.getElementById('customConfirmModal');
-    if (existingModal) existingModal.remove();
-    
-    // Create modal HTML
-    const modalHTML = `
-        <div class="confirm-modal-overlay" id="customConfirmModal">
-            <div class="confirm-modal">
-                <div class="confirm-modal-header">
-                    <div class="confirm-modal-icon">
-                        <i class="fas fa-exclamation-triangle"></i>
-                    </div>
-                    <h2 class="confirm-modal-title">${title}</h2>
-                </div>
-                <div class="confirm-modal-body">
-                    <p class="confirm-modal-message">${message}</p>
-                    ${warning ? `
-                        <div class="confirm-modal-warning">
-                            <div class="confirm-modal-warning-title">
-                                <i class="fas fa-info-circle"></i>
-                                <span>Warning</span>
-                            </div>
-                            <p class="confirm-modal-warning-text">${warning}</p>
-                        </div>
-                    ` : ''}
-                </div>
-                <div class="confirm-modal-footer">
-                    <button class="confirm-modal-btn confirm-modal-btn-cancel" onclick="closeConfirmModal()">
-                        <i class="fas fa-times"></i>
-                        Cancel
-                    </button>
-                    <button class="confirm-modal-btn confirm-modal-btn-confirm" onclick="confirmAction()">
-                        <i class="fas fa-trash"></i>
-                        Delete
-                    </button>
-                </div>
+function deleteUser(userId, trigger) {
+    if (document.getElementById('customConfirmModal')) return;
+    const row = trigger?.closest('tr');
+    const dialog = document.createElement('dialog');
+    dialog.id = 'customConfirmModal';
+    dialog.setAttribute('aria-labelledby', 'userDeleteTitle');
+    dialog.setAttribute('aria-describedby', 'userDeleteIdentity userDeleteWarning');
+    dialog.innerHTML = `
+        <div class="delete-user-content">
+            <h2 id="userDeleteTitle">Delete user?</h2>
+            <p id="userDeleteIdentity"></p>
+            <p id="userDeleteWarning">This permanently deletes the account and signs the user out on all devices. You can’t undo this action.</p>
+            <p role="alert" hidden></p>
+            <div class="delete-user-actions">
+                <button type="button" autofocus>Cancel</button>
+                <button type="button" class="delete-user-submit">Delete user</button>
             </div>
-        </div>
-    `;
-    
-    // Add modal to page
-    document.body.insertAdjacentHTML('beforeend', modalHTML);
-    
-    // Store callback
-    window.confirmCallback = onConfirm;
-    
-    // Show modal with animation
-    setTimeout(() => {
-        document.getElementById('customConfirmModal').classList.add('show');
-    }, 10);
-    
-    // Close on overlay click
-    document.getElementById('customConfirmModal').addEventListener('click', (e) => {
-        if (e.target.id === 'customConfirmModal') {
-            closeConfirmModal();
+        </div>`;
+    const identity = [row?.querySelector('.user-name')?.textContent, row?.querySelector('.user-email')?.textContent];
+    dialog.querySelector('#userDeleteIdentity').textContent = identity.filter(Boolean).join(' · ') || 'User ID ' + userId;
+    const [cancel, confirm] = dialog.querySelectorAll('button');
+    const error = dialog.querySelector('[role="alert"]');
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    dialog.addEventListener('cancel', event => { if (confirm.disabled) event.preventDefault(); });
+    cancel.onclick = () => dialog.close();
+    dialog.onclick = event => {
+        if (event.target === dialog && !confirm.disabled) dialog.close();
+    };
+    confirm.onclick = async () => {
+        if (confirm.disabled) return;
+        cancel.disabled = confirm.disabled = true;
+        confirm.textContent = 'Deleting…';
+        error.hidden = true;
+        try {
+            await window.APIService.deleteUser(userId);
+        } catch (failure) {
+            error.textContent = failure.message || 'Could not delete this user. Please try again.';
+            error.hidden = false;
+            cancel.disabled = confirm.disabled = false;
+            confirm.textContent = 'Delete user';
+            cancel.focus();
+            return;
         }
-    });
+        dialog.close();
+        showToast('User deleted.', 'success');
+        try {
+            await loadUsersSection();
+        } catch {
+            showToast('User deleted. Refresh the page to update the list.', 'error');
+        }
+    };
+    document.body.append(dialog);
+    dialog.showModal();
 }
-
-function closeConfirmModal() {
-    const modal = document.getElementById('customConfirmModal');
-    if (modal) {
-        modal.classList.remove('show');
-        setTimeout(() => modal.remove(), 300);
-    }
-    window.confirmCallback = null;
-}
-
-function confirmAction() {
-    if (window.confirmCallback) {
-        window.confirmCallback();
-    }
-    closeConfirmModal();
-}
-
-window.closeConfirmModal = closeConfirmModal;
-window.confirmAction = confirmAction;
 
 window.loadUsersSection = loadUsersSection;
-window.assignUserRole = assignUserRole;
 window.changeUserRole = changeUserRole;
-window.approveUserRole = approveUserRole;
 window.deleteUser = deleteUser;
 
 // Add User Functions

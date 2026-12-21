@@ -23,7 +23,9 @@ class SignupManager {
             ? 'Enter your company details below. Your full name is the company contact name. Compliance is completed securely after registration.'
             : portal === 'residential'
                 ? 'Verify your email and set a password to open your portal immediately. Use the email on your customer profile if you have one.'
-                : 'Staff will review your request after you verify your email.';
+                : portal === 'commercial'
+                    ? 'Verify your email to open your workspace. Organization and location access are managed separately.'
+                    : 'Verify your email to open your agent workspace and set up your profile.';
         document.querySelector('#signupBtn .submit-btn__text').textContent = portal === 'vendor' ? 'Create vendor account' : 'Request account';
         this.updateRocRequirement();
     }
@@ -111,7 +113,7 @@ class SignupManager {
                     <h2><i class="fas fa-circle-info"></i> What happens next?</h2>
                     <p>You requested: <strong>${roleNames[requestedRole]}</strong></p>
                     <p>Open the link to verify your email and create a secure password.</p>
-                    <p>${requestedRole === 'vendor' ? 'After activation, complete your company compliance details.' : requestedRole === 'residential' ? 'Your portal opens immediately after activation. If no properties are connected, you can add your first home.' : 'Staff will review your new access request after verification.'}</p>
+                    <p>Your portal opens immediately after activation. ${requestedRole === 'vendor' ? 'Complete your company compliance details to qualify for work.' : requestedRole === 'commercial' ? 'Connect your organization to access its locations.' : requestedRole === 'real_estate_agent' ? 'Complete your agent profile to get started.' : 'If no properties are connected, you can add your first home.'}</p>
                 </div>
 
                 <div class="signup-success__notice">

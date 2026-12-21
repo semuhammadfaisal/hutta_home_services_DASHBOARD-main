@@ -26,21 +26,24 @@ test('legacy CRM signup link supports retry and only one pending request', async
   expect(errors).toEqual([]);
 });
 
-test('residential activation opens the portal immediately', async ({ page }) => {
+for (const portal of ['residential', 'commercial', 'real_estate_agent', 'vendor']) {
+test(`${portal} activation opens the portal immediately`, async ({ page }) => {
+  const destination = `/pages/${portal === 'real_estate_agent' ? 'agent' : portal}-portal.html`;
   const errors = collectConsoleErrors(page);
-  await page.route('**/api/auth/activation/preview', route => route.fulfill({ json: { email: 't***@example.com', requestedPortal: 'residential' } }));
+  await page.route('**/api/auth/activation/preview', route => route.fulfill({ json: { email: 't***@example.com', requestedPortal: portal } }));
   await page.route('**/api/auth/activation/complete', route => {
     expect(route.request().postDataJSON()).toEqual({ token: 'test-link', password: 'example test phrase' });
-    return route.fulfill({ status: 201, json: { destination: '/pages/residential-portal.html' } });
+    return route.fulfill({ status: 201, json: { destination } });
   });
-  await page.route('**/pages/residential-portal.html', route => route.fulfill({ contentType: 'text/html', body: '<h1>My properties</h1>' }));
+  await page.route('**' + destination, route => route.fulfill({ contentType: 'text/html', body: '<h1>Portal home</h1>' }));
   await page.goto('/pages/activate-account.html?token=test-link');
   await page.locator('#password').fill('example test phrase');
   await page.locator('#confirmPassword').fill('example test phrase');
   await page.locator('#activationBtn').click();
-  await expect(page.getByRole('heading', { name: 'My properties' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Portal home' })).toBeVisible();
   expect(errors).toEqual([]);
 });
+}
 
 function collectConsoleErrors(page) {
   const errors = [];
