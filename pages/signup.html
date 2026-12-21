@@ -36,12 +36,12 @@
             <section class="brand-story">
                 <p class="brand-kicker">Your work, organized</p>
                 <h2>We focus on the problems.<br>You experience the solutions.</h2>
-                <p class="brand-copy">Create your account request and bring every part of your service operation into focus.</p>
+                <p class="brand-copy">Create your account and start using your portal right away.</p>
 
                 <ol class="signup-steps" aria-label="Account setup process">
-                    <li><span>01</span><div><strong>Request access</strong><small>Tell us who you are and select your role.</small></div></li>
-                    <li><span>02</span><div><strong>Verify your email</strong><small>Open the private link in your inbox.</small></div></li>
-                    <li><span>03</span><div><strong>Create your password</strong><small>Your portal opens immediately after activation.</small></div></li>
+                    <li><span>01</span><div><strong>Choose your portal</strong><small>Tell us who you are and select your role.</small></div></li>
+                    <li><span>02</span><div><strong>Create a password</strong><small>Use at least 12 characters.</small></div></li>
+                    <li><span>03</span><div><strong>Get started</strong><small>We’ll sign you in automatically.</small></div></li>
                 </ol>
             </section>
 
@@ -54,17 +54,17 @@
         <main class="auth-workspace">
             <header class="workspace-header">
                 <a href="login.html"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back to sign in</a>
-                <span>smplfix / ACCOUNT REQUEST</span>
+                <span>smplfix / SIGN UP</span>
             </header>
 
             <section class="auth-card auth-card--signup form-card" aria-labelledby="signupTitle">
                 <header class="auth-card__header">
                     <span class="auth-badge"><i class="fa-regular fa-user" aria-hidden="true"></i> New account</span>
                     <h1 id="signupTitle">Create your account.</h1>
-                    <p>Tell us who you are. We’ll verify your email before any account access is created.</p>
+                    <p>Choose your portal and enter your details to sign in automatically.</p>
                 </header>
 
-                <form id="signupForm" class="auth-form" novalidate>
+                <form id="signupForm" method="post" class="auth-form" novalidate>
                     <div class="field-group portal-selector">
                         <label for="signupPortal">Create account for</label>
                         <div class="field-control field-control--select">
@@ -76,7 +76,7 @@
                                 <option value="vendor">Vendor Portal</option>
                             </select>
                         </div>
-                        <small id="signupPortalHelp" aria-live="polite">Account access requires verification and authorization.</small>
+                        <small id="signupPortalHelp" aria-live="polite">Select the portal you want to use.</small>
                     </div>
                     <div class="form-grid">
                         <div class="field-group">
@@ -95,7 +95,20 @@
                             </div>
                         </div>
 
-                        <div class="field-group signup-verification-note"><strong><i class="fa-solid fa-envelope-circle-check" aria-hidden="true"></i> Passwords are created after email verification.</strong><small>We will send a private, single-use activation link. SMPLfix never emails temporary passwords.</small></div>
+                        <div class="field-group">
+                            <label for="password">Password</label>
+                            <div class="field-control">
+                                <i class="fa-solid fa-lock" aria-hidden="true"></i>
+                                <input type="password" id="password" name="password" autocomplete="new-password" minlength="12" maxlength="128" placeholder="At least 12 characters" required>
+                            </div>
+                        </div>
+                        <div class="field-group">
+                            <label for="confirmPassword">Confirm password</label>
+                            <div class="field-control">
+                                <i class="fa-solid fa-lock" aria-hidden="true"></i>
+                                <input type="password" id="confirmPassword" name="confirmPassword" autocomplete="new-password" minlength="12" maxlength="128" placeholder="Repeat password" required>
+                            </div>
+                        </div>
                     </div>
 
                     <fieldset id="vendorSignupFields" class="form-grid" hidden disabled>
@@ -126,7 +139,7 @@
                     </div>
 
                     <button type="submit" class="submit-btn" id="signupBtn">
-                        <span class="submit-btn__text">Request account</span>
+                        <span class="submit-btn__text">Create account</span>
                         <i class="fa-solid fa-arrow-right submit-btn__arrow" aria-hidden="true"></i>
                         <i class="fa-solid fa-circle-notch fa-spin submit-btn__spinner" aria-hidden="true"></i>
                     </button>
@@ -138,13 +151,13 @@
                 </footer>
             </section>
 
-            <p class="workspace-note"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Only open verification links you requested.</p>
+            <p class="workspace-note"><i class="fa-solid fa-shield-halved" aria-hidden="true"></i> Never share your password.</p>
         </main>
     </div>
 
     <script src="../assets/js/api-service.js?v=20261221-auth-fix"></script>
     <script src="../assets/js/signup-icons.js?v=20260916-svg-icons"></script>
-    <script src="../assets/js/signup-script.js?v=portal-activation-2"></script>
+    <script src="../assets/js/signup-script.js?v=direct-signup-1"></script>
     <script src="../assets/js/icon-system.js?v=20260807-icon-reliability"></script>
 </body>
 </html>

@@ -5,6 +5,11 @@ test.beforeEach(async ({ page }) => {
   await page.route(/^https:\/\/(fonts\.(googleapis|gstatic)\.com|cdnjs\.cloudflare\.com)\//, route => route.fulfill({ contentType: 'text/css', body: '' }));
 });
 
+async function enterPassword(page) {
+  await page.locator('#password').fill('example test phrase');
+  await page.locator('#confirmPassword').fill('example test phrase');
+}
+
 test('legacy CRM signup link supports retry and only one pending request', async ({ page }) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -12,16 +17,18 @@ test('legacy CRM signup link supports retry and only one pending request', async
   await page.route('**/api/auth/signup', async route => {
     expect(route.request().postDataJSON().requestedPortal).toBe('residential');
     if (++calls === 1) return route.fulfill({ status: 400, json: { message: 'Please retry' } });
-    await route.fulfill({ status: 202, json: {} });
+    await route.fulfill({ status: 201, json: { destination: '/pages/residential-portal.html' } });
   });
+  await page.route('**/pages/residential-portal.html', route => route.fulfill({ body: 'Home' }));
   await page.goto('/pages/signup.html?portal=crm');
   await page.locator('#fullName').fill('Test Customer');
   await page.locator('#email').fill('test@example.com');
+  await enterPassword(page);
   await page.locator('#agreeTerms + .check-control__box').click();
   await page.locator('#signupBtn').click();
   await expect(page.locator('#errorText')).toHaveText('Please retry');
   await page.locator('#signupForm').evaluate(form => { form.requestSubmit(); form.requestSubmit(); });
-  await expect(page.locator('#signupTitle')).toHaveText('Check your email');
+  await expect(page).toHaveURL(/residential-portal\.html$/);
   expect(calls).toBe(2);
   expect(errors).toEqual([]);
 });
@@ -52,26 +59,34 @@ function collectConsoleErrors(page) {
   return errors;
 }
 
-test('residential signup submits without removed password fields', async ({ page }) => {
+for (const portal of ['residential', 'commercial', 'real_estate_agent']) {
+test(`${portal} signup opens the portal without email activation`, async ({ page }) => {
+  const destination = `/pages/${portal === 'real_estate_agent' ? 'agent' : portal}-portal.html`;
+  await page.route('**' + destination, route => route.fulfill({ body: 'Home' }));
   const errors = collectConsoleErrors(page);
   let requestBody;
   await page.route('**/api/auth/signup', async route => {
     requestBody = route.request().postDataJSON();
-    await route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ message: 'Verification queued' }) });
+    await route.fulfill({ status: 201, json: { destination } });
   });
-  await page.goto('/pages/signup.html?portal=residential');
+  await page.goto('/pages/signup.html?portal=' + portal);
   await page.getByLabel('Full name').fill('Test Customer');
   await page.getByLabel('Email address').fill('CUSTOMER@example.com');
+  await enterPassword(page);
   await page.locator('#agreeTerms + .check-control__box').click();
-  await page.getByRole('button', { name: 'Request account' }).click();
-  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
-  expect(requestBody).toEqual({ name: 'Test Customer', email: 'customer@example.com', requestedRole: 'residential', requestedPortal: 'residential' });
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page).toHaveURL(url => url.pathname === destination);
+  expect(requestBody).toEqual({ name: 'Test Customer', email: 'customer@example.com', requestedRole: portal, requestedPortal: portal, password: 'example test phrase' });
   expect(errors).toEqual([]);
 });
 
-test('vendor signup submits activation request and names the workspace', async ({ page }) => {
+}
+
+test('vendor signup opens the workspace', async ({ page }) => {
+  const destination = '/pages/vendor-portal.html';
+  await page.route('**' + destination, route => route.fulfill({ body: 'Home' }));
   const errors = collectConsoleErrors(page);
-  await page.route('**/api/auth/vendor-signup', route => route.fulfill({ status: 202, contentType: 'application/json', body: '{}' }));
+  await page.route('**/api/auth/vendor-signup', route => route.fulfill({ status: 201, json: { destination } }));
   await page.goto('/pages/signup.html?portal=vendor');
   await page.getByLabel('Full name').fill('Vendor Owner');
   await page.getByLabel('Email address').fill('vendor@example.com');
@@ -79,10 +94,10 @@ test('vendor signup submits activation request and names the workspace', async (
   await page.getByLabel('Contact phone *').fill('602-555-0100');
   await page.getByLabel('Entity type *').selectOption({ label: 'LLC' });
   await page.getByLabel('Trade classifications *').fill('HVAC, Plumbing');
+  await enterPassword(page);
   await page.locator('#agreeTerms + .check-control__box').click();
   await page.getByRole('button', { name: 'Create vendor account' }).click();
-  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
-  await expect(page.getByText('You requested: Vendor Portal')).toBeVisible();
+  await expect(page).toHaveURL(url => url.pathname === destination);
   expect(errors).toEqual([]);
 });
 

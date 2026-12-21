@@ -45,7 +45,7 @@ test('vendor signup captures the required company, contact, trade, service area,
   const auth = read('backend/routes/auth.js');
   const accountActions = read('backend/utils/accountActions.js');
   for (const field of ['companyName', 'contactName', 'phone', 'entityType', 'tradeClassifications', 'serviceArea', 'licensedTrade', 'rocLicenseNumber']) assert.match(auth, new RegExp(field));
-  assert.match(auth, /requestSignupAction[\s\S]*requestedPortal: 'vendor'/);
+  assert.match(auth, /finishSignup[\s\S]*requestedPortal: 'vendor'/);
   assert.match(accountActions, /role: 'vendor'/);
   assert.match(accountActions, /portalStatus: 'compliance_incomplete'/);
   assert.match(auth, /ROC license number is required for licensed trades/);

@@ -37,11 +37,18 @@ document.addEventListener('DOMContentLoaded', () => {
     event.preventDefault();
     if (!validateStep(1) || !validateStep(2)) return;
     showError(''); const data = new FormData(form); const licensedTrade = data.get('licensedTrade') === 'on';
-    const payload = { companyName: data.get('companyName'), legalBusinessName: data.get('legalBusinessName'), contactName: data.get('contactName'), phone: data.get('phone'), email: data.get('email'), entityType: data.get('entityType'), businessAddress: data.get('businessAddress'), tradeClassifications: String(data.get('trades') || '').split(',').map(value => value.trim()).filter(Boolean), licensedTrade, rocLicenseNumber: data.get('rocLicenseNumber'), rocClassification: data.get('rocClassification'), serviceArea: { basePostalCode: data.get('basePostalCode'), radiusMiles: Number(data.get('radiusMiles') || 0) } };
-    submit.disabled = true; submit.textContent = 'Sending verification…';
-    try { await window.APIService.signupVendor(payload); form.innerHTML = '<div class="pending-review-notice"><h3>Check your email</h3><p>If this address can be used, a private activation link is on its way. Open it within 24 hours to verify your email and create your password.</p><p>SMPLfix never emails temporary passwords.</p><a class="secondary" href="/pages/login.html?portal=vendor">Return to sign in</a></div>'; }
+    if (data.get('password') !== data.get('confirmPassword')) {
+      showStep(1); showError('Passwords do not match.'); return;
+    }
+    const payload = { password: data.get('password'), companyName: data.get('companyName'), legalBusinessName: data.get('legalBusinessName'), contactName: data.get('contactName'), phone: data.get('phone'), email: data.get('email'), entityType: data.get('entityType'), businessAddress: data.get('businessAddress'), tradeClassifications: String(data.get('trades') || '').split(',').map(value => value.trim()).filter(Boolean), licensedTrade, rocLicenseNumber: data.get('rocLicenseNumber'), rocClassification: data.get('rocClassification'), serviceArea: { basePostalCode: data.get('basePostalCode'), radiusMiles: Number(data.get('radiusMiles') || 0) } };
+    submit.disabled = true; submit.textContent = 'Creating account…';
+    try {
+      const session = await window.APIService.signupVendor(payload);
+      if (!session?.destination) throw new Error('Could not open your portal. Please sign in.');
+      window.location.replace(session.destination);
+    }
     catch (cause) { showError(cause.message || 'Vendor registration failed.'); }
-    finally { submit.disabled = false; submit.textContent = 'Send secure activation link'; }
+    finally { submit.disabled = false; submit.textContent = 'Create secure vendor account'; }
   });
   showStep(1, false);
 });

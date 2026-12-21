@@ -31,16 +31,17 @@ test('public signup offers external portals only and keeps staff accounts privat
   assert.match(html, /vendorSignupFields/);
   assert.match(js, /vendorFields\.disabled = portal !== 'vendor'/);
   assert.match(js, /form\.reportValidity/);
-  assert.doesNotMatch(js, /getElementById\(['"](?:password|confirmPassword)['"]\)/);
+  assert.match(html, /id="password"[^>]+autocomplete="new-password"/);
+  assert.match(js, /password !== form.elements.confirmPassword.value/);
   assert.match(js, /vendor: 'Vendor Portal'/);
   assert.doesNotMatch(js, /requestedPortal === 'crm'|crmRoleGroup/);
-  assert.match(js, /requestedPortal\n/);
+  assert.match(js, /window.location.replace\(session.destination\)/);
   assert.match(js, /\.get\('portal'\)/);
   assert.match(read('assets/js/login-script.js'), /signup\.html\?portal=/);
   assert.match(read('assets/js/login-script.js'), /signupFooter\.hidden = selectedPortal === 'crm'/);
 });
 
-test('requested customer portals are schema-valid and signup requires email activation before access', () => {
+test('requested customer portals are schema-valid and signup opens an independent session', () => {
   const roles = User.schema.path('requestedRole').enumValues;
   for (const role of ['residential', 'real_estate_agent', 'commercial']) assert.ok(roles.includes(role));
   assert.ok(!roles.includes('vendor'));
@@ -48,8 +49,8 @@ test('requested customer portals are schema-valid and signup requires email acti
   assert.match(auth, /requestedRole !== requestedPortal/);
   assert.match(auth, /externalRoles\.includes\(requestedPortal\)/);
   assert.doesNotMatch(auth, /\['crm'/);
-  assert.match(auth, /requestSignupAction/);
-  assert.match(auth, /status\(202\)/);
+  assert.match(auth, /finishSignup/);
+  assert.doesNotMatch(auth, /requestSignupAction|status\(202\)/);
   assert.doesNotMatch(auth, /createSession|PropertyMembership\.create|CommercialMembership\.create|password\s*[,}]/);
   const server = read('backend/server.js');
   assert.match(server, /publicPages[\s\S]*activate-account\.html/);

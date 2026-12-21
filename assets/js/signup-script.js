@@ -22,11 +22,11 @@ class SignupManager {
         document.getElementById('signupPortalHelp').textContent = portal === 'vendor'
             ? 'Enter your company details below. Your full name is the company contact name. Compliance is completed securely after registration.'
             : portal === 'residential'
-                ? 'Verify your email and set a password to open your portal immediately. Use the email on your customer profile if you have one.'
+                ? 'Open your home workspace. Existing property records are linked separately.'
                 : portal === 'commercial'
-                    ? 'Verify your email to open your workspace. Organization and location access are managed separately.'
-                    : 'Verify your email to open your agent workspace and set up your profile.';
-        document.querySelector('#signupBtn .submit-btn__text').textContent = portal === 'vendor' ? 'Create vendor account' : 'Request account';
+                    ? 'Organization and location access are managed separately.'
+                    : 'Open your agent workspace and set up your profile.';
+        document.querySelector('#signupBtn .submit-btn__text').textContent = portal === 'vendor' ? 'Create vendor account' : 'Create account';
         this.updateRocRequirement();
     }
 
@@ -66,13 +66,21 @@ class SignupManager {
             return;
         }
 
+        const password = form.elements.password.value;
+        if (password !== form.elements.confirmPassword.value) {
+            this.showError('Passwords do not match.');
+            form.elements.confirmPassword.focus();
+            return;
+        }
         this.showLoading(true);
         this.hideError();
         
         try {
+            let session;
             if (requestedPortal === 'vendor') {
                 const data = new FormData(form);
-                await window.APIService.signupVendor({
+                session = await window.APIService.signupVendor({
+                    password,
                     companyName: data.get('companyName'), legalBusinessName: data.get('legalBusinessName'),
                     contactName: fullName, phone: data.get('phone'), email,
                     entityType: data.get('entityType'), businessAddress: data.get('businessAddress'),
@@ -81,54 +89,15 @@ class SignupManager {
                     rocLicenseNumber: data.get('rocLicenseNumber'), rocClassification: data.get('rocClassification'),
                     serviceArea: { basePostalCode: data.get('basePostalCode'), radiusMiles: Number(data.get('radiusMiles')) }
                 });
-                this.showRoleConfirmation(requestedRole);
-                return;
+            } else {
+                session = await window.APIService.signup({ name: fullName, email, password, requestedRole, requestedPortal });
             }
-            await window.APIService.signup({
-                name: fullName,
-                email: email,
-                requestedRole: requestedRole,
-                requestedPortal
-            });
-            
-            // Show success message and redirect to confirmation page
-            this.showRoleConfirmation(requestedRole);
+            if (!session?.destination) throw new Error('Could not open your portal. Please sign in.');
+            window.location.replace(session.destination);
         } catch (error) {
             this.showError(error.message || 'Signup failed. Please try again.');
             this.showLoading(false);
         }
-    }
-
-    showRoleConfirmation(requestedRole) {
-        const roleNames = this.portalNames;
-        
-        const formCard = document.querySelector('.form-card');
-        formCard.innerHTML = `
-            <div class="signup-success">
-                <div class="signup-success__icon"><i class="fas fa-check" aria-hidden="true"></i></div>
-                <h1 id="signupTitle" tabindex="-1" class="card-title">Check your email</h1>
-                <p class="card-subtitle">If eligible, you’ll receive a link to activate your account or reset your existing password.</p>
-
-                <div class="signup-success__panel">
-                    <h2><i class="fas fa-circle-info"></i> What happens next?</h2>
-                    <p>You requested: <strong>${roleNames[requestedRole]}</strong></p>
-                    <p>Open the link to verify your email and create a secure password.</p>
-                    <p>Your portal opens immediately after activation. ${requestedRole === 'vendor' ? 'Complete your company compliance details to qualify for work.' : requestedRole === 'commercial' ? 'Connect your organization to access its locations.' : requestedRole === 'real_estate_agent' ? 'Complete your agent profile to get started.' : 'If no properties are connected, you can add your first home.'}</p>
-                </div>
-
-                <div class="signup-success__notice">
-                    <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-                    Use the latest email. Activation links expire after 24 hours and password reset links after one hour.
-                </div>
-
-                <a href="login.html?portal=${requestedRole}" class="submit-btn">
-                    <i class="fas fa-arrow-left" aria-hidden="true"></i>
-                    Go to sign in
-                </a>
-            </div>
-        `;
-        window.renderSignupIcons?.();
-        document.getElementById('signupTitle').focus();
     }
 
     showLoading(show) {
@@ -165,5 +134,6 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     
     new SignupManager();
+    window.renderSignupIcons?.();
     window.AppLogger?.debug('Signup system initialized');
 });

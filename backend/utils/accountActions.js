@@ -119,7 +119,28 @@ async function provisionResidentialClaim(action, password) {
   }
 }
 
-async function provisionVendor(action, password) {
+async function registerPortalUser({ name, email, requestedPortal, password, requestData }) {
+  const error = passwordError(password);
+  if (error) throw Object.assign(new Error(error), { statusCode: 400 });
+  if (!['residential', 'commercial', 'real_estate_agent', 'vendor'].includes(requestedPortal)) {
+    throw Object.assign(new Error('Invalid portal'), { statusCode: 400 });
+  }
+  if (await User.exists({ email })) {
+    throw Object.assign(new Error('This email is already registered. Sign in or use Forgot password.'), { statusCode: 409 });
+  }
+  // An unverified address must never confer access to an existing customer or business.
+  if (requestedPortal === 'vendor') {
+    return provisionVendor({ email, requestData: { ...requestData, name } }, password, false);
+  }
+  const parts = name.split(/\s+/);
+  return User.create({
+    email, password, firstName: parts.shift(), lastName: parts.join(' ') || 'User',
+    role: requestedPortal, requestedRole: requestedPortal, requestedPortal,
+    isActive: true, credentialState: 'active', passwordSetAt: new Date()
+  });
+}
+
+async function provisionVendor(action, password, verified = true) {
   const data = action.requestData || {};
   const vendor = await Vendor.create({
     name: data.companyName, legalBusinessName: data.legalBusinessName || data.companyName, primaryOwnerName: data.name,
@@ -127,12 +148,12 @@ async function provisionVendor(action, password) {
     category: data.tradeClassifications?.[0], tradeClassifications: data.tradeClassifications || [], licensedTrade: data.licensedTrade === true,
     rocLicenseNumber: data.rocLicenseNumber, rocLicenseTypeClassification: data.rocClassification,
     serviceArea: data.serviceArea || {}, onboardingSource: 'self_signup', onboardingStatus: 'pending_review', portalStatus: 'compliance_incomplete', portalStatusUpdatedAt: new Date(), isActive: false,
-    onboardingHistory: [{ action: 'submitted', message: 'Vendor verified email and created a portal account', createdAt: new Date() }]
+    onboardingHistory: [{ action: 'submitted', message: 'Vendor created a portal account', createdAt: new Date() }]
   });
   const names = String(data.name || 'Vendor Owner').trim().split(/\s+/);
   let user;
   try {
-    user = await User.create({ email: action.email, password, firstName: names.shift() || 'Vendor', lastName: names.join(' ') || 'Owner', phone: data.phone, role: 'vendor', isActive: true, credentialState: 'active', emailVerifiedAt: new Date(), passwordSetAt: new Date() });
+    user = await User.create({ email: action.email, password, firstName: names.shift() || 'Vendor', lastName: names.join(' ') || 'Owner', phone: data.phone, role: 'vendor', isActive: true, credentialState: 'active', emailVerifiedAt: verified ? new Date() : undefined, passwordSetAt: new Date() });
     await VendorPortalMembership.create({ userId: user._id, vendorId: vendor._id, role: 'owner', permissions: { profile: true, compliance: true, team: true, assignments: true, invoices: true } });
     return user;
   } catch (error) {
@@ -203,4 +224,4 @@ async function completePasswordReset({ token, password }) {
   return user;
 }
 
-module.exports = { ACTIVATION_TTL_MS, RESET_TTL_MS, completeActivation, completePasswordReset, findAction, normalizedEmail, requestRecoveryAction, requestSignupAction };
+module.exports = { ACTIVATION_TTL_MS, RESET_TTL_MS, completeActivation, completePasswordReset, findAction, normalizedEmail, requestRecoveryAction, requestSignupAction, registerPortalUser };

@@ -61,13 +61,13 @@ test('login submit control uses dependency-free visible action and success icons
   assert.match(loginStyles, /\.submit-btn > :where\(\.submit-btn__arrow, \.submit-btn__success-icon\)/);
 });
 
-test('signup creates verification actions before any portal access and validates requested roles', () => {
+test('signup uses shared session creation and validates requested roles', () => {
   const authRoute = read('backend/routes/auth.js');
   const signupRoute = authRoute.split("router.post('/signup'")[1].split("router.post('/vendor-signup'")[0];
   assert.match(signupRoute, /externalRoles\.includes\(requestedPortal\)/);
   assert.doesNotMatch(signupRoute, /'admin'|'manager'|'account_rep'/);
-  assert.match(signupRoute, /requestSignupAction/);
-  assert.match(signupRoute, /status\(202\)/);
+  assert.match(signupRoute, /finishSignup/);
+  assert.match(authRoute, /const user = await registerPortalUser[\s\S]*req.authSession = await createSession\(user, res\)/);
   assert.doesNotMatch(signupRoute, /createSession/);
 });
 

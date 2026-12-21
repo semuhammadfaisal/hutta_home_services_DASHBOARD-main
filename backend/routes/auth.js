@@ -7,7 +7,7 @@ const {
   revokeSession,
   revokeUserSessions
 } = require('../utils/authSessions');
-const { completeActivation, completePasswordReset, findAction, requestRecoveryAction, requestSignupAction } = require('../utils/accountActions');
+const { completeActivation, completePasswordReset, findAction, requestRecoveryAction, registerPortalUser } = require('../utils/accountActions');
 const { passwordError } = require('../utils/accountSecurity');
 const AgentClientInvitation = require('../models/AgentClientInvitation');
 const { hashInvitationToken } = require('../utils/agentAccess');
@@ -157,6 +157,20 @@ router.post('/login', async (req, res) => {
 });
 
 // Signup (public user registration)
+async function finishSignup(req, res, details) {
+  try {
+    const user = await registerPortalUser({ ...details, password: req.body.password });
+    req.authSession = await createSession(user, res);
+    req.authUser = user;
+    return res.status(201).set('Cache-Control', 'no-store').json(authenticateToken.sessionPayload(req));
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ message: 'Account already exists. Sign in or use Forgot password.' });
+    if (error.statusCode === 400 || error.statusCode === 409) return res.status(error.statusCode).json({ message: error.message });
+    if (error.name === 'ValidationError') return res.status(400).json({ message: 'Check your account details and try again.' });
+    return res.status(500).json({ message: 'Unable to finish signup. Try signing in or retry later.' });
+  }
+}
+
 router.post('/signup', async (req, res) => {
   try {
     const { name, email, requestedRole } = req.body;
@@ -176,8 +190,7 @@ router.post('/signup', async (req, res) => {
     
     const normalizedEmail = String(email).trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || String(name).trim().length < 2) return res.status(400).json({ message: 'A valid name and email address are required' });
-    await requestSignupAction({ name: String(name).trim(), email: normalizedEmail, requestedPortal, requestData: {}, req });
-    res.status(202).set('Cache-Control', 'no-store').json({ message: 'If the address can be used, verification instructions will be sent.' });
+    return finishSignup(req, res, { name: String(name).trim(), email: normalizedEmail, requestedPortal });
   } catch (error) {
     console.error('Signup error details:', error);
     res.status(500).json({ message: 'Server error' });
@@ -199,13 +212,12 @@ router.post('/vendor-signup', async (req, res) => {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !trades.length) return res.status(400).json({ message: 'Valid email and at least one trade classification are required' });
     if (licensedTrade && !rocLicenseNumber) return res.status(400).json({ message: 'ROC license number is required for licensed trades' });
     if (rocLicenseNumber && await Vendor.exists({ rocLicenseNumber })) return res.status(409).json({ message: 'A vendor application already exists for this ROC license' });
-    await requestSignupAction({ name: contactName, email, requestedPortal: 'vendor', req, requestData: {
+    return finishSignup(req, res, { name: contactName, email, requestedPortal: 'vendor', requestData: {
       companyName, legalBusinessName: String(req.body.legalBusinessName || companyName).trim().slice(0, 200), phone, entityType,
       businessAddress: String(req.body.businessAddress || '').trim().slice(0, 500), tradeClassifications: trades, licensedTrade, rocLicenseNumber,
       rocClassification: String(req.body.rocClassification || '').trim().slice(0, 160),
       serviceArea: { basePostalCode: String(serviceArea.basePostalCode || '').trim().slice(0, 20), radiusMiles: Math.max(0, Math.min(500, Number(serviceArea.radiusMiles || 0))), counties: (Array.isArray(serviceArea.counties) ? serviceArea.counties : []).slice(0, 30), postalCodes: (Array.isArray(serviceArea.postalCodes) ? serviceArea.postalCodes : []).slice(0, 100) }
     } });
-    res.status(202).set('Cache-Control', 'no-store').json({ message: 'If the address can be used, verification instructions will be sent.' });
   } catch (error) {
     if (error?.code === 11000) return res.status(409).json({ message: 'This vendor login or vendor record already exists' });
     res.status(error?.statusCode || (error?.name === 'ValidationError' ? 400 : 500)).json({ message: error?.message || 'Vendor account creation failed' });
