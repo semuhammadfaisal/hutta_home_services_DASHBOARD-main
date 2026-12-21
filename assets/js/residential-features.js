@@ -303,7 +303,25 @@
   function renderNotifications(payload) { featureState.notifications = payload.data || []; $('notificationBadge').textContent = payload.unreadCount || 0; $('notificationBadge').hidden = !payload.unreadCount; $('notificationBadge').setAttribute('aria-label', `${payload.unreadCount || 0} unread notifications`); $('notificationList').innerHTML = featureState.notifications.length ? featureState.notifications.map(item => `<article class="transaction-card${item.isRead ? '' : ' is-unread'}"><div><small>${escapeHtml(item.type)}</small><strong>${escapeHtml(item.title)}</strong><span>${escapeHtml(item.message)}</span></div><div class="transaction-actions">${item.isRead ? '<span>Read</span>' : `<button class="button" type="button" data-read-notification="${escapeHtml(item.id)}">Mark read</button>`}</div></article>`).join('') : empty('You are all caught up', 'Important updates will appear here.'); }
   async function loadNotifications() { renderNotifications(await window.APIService.getResidentialNotifications()); }
 
-  async function loadReferrals() { featureState.referrals = await window.APIService.getResidentialReferrals(); $('referralUrl').textContent = `${location.origin}${featureState.referrals.referralUrl}`; const totals = featureState.referrals.totals; $('referralSummary').innerHTML = `<article class="metric-card"><div><small>Invited</small><strong>${totals.invited}</strong></div></article><article class="metric-card"><div><small>Joined</small><strong>${totals.joined}</strong></div></article><article class="metric-card"><div><small>Rewards earned</small><strong>${money(totals.rewards)}</strong></div></article>`; $('referralHistory').innerHTML = featureState.referrals.history.length ? featureState.referrals.history.map(item => `<article class="record-item"><div><strong>${escapeHtml(item.displayName || 'Referral')}</strong><span>${escapeHtml(item.status)} · ${money(item.rewardAmount)}</span></div></article>`).join('') : empty('No referrals yet', 'Copy your personal link to get started.'); }
+  async function loadReferrals() {
+    const copyButton = $('copyReferralButton');
+    copyButton.disabled = true;
+    $('referralUrl').textContent = 'Loading…';
+    try {
+      featureState.referrals = await window.APIService.getResidentialReferrals();
+      $('referralUrl').textContent = `${location.origin}${featureState.referrals.referralUrl}`;
+      copyButton.disabled = false;
+      const totals = featureState.referrals.totals;
+      $('referralSummary').innerHTML = `<article class="metric-card"><div><small>Invited</small><strong>${totals.invited}</strong></div></article><article class="metric-card"><div><small>Joined</small><strong>${totals.joined}</strong></div></article><article class="metric-card"><div><small>Homeowner credits earned</small><strong>${money(totals.rewards)}</strong></div></article>`;
+      $('referralHistory').innerHTML = featureState.referrals.history.length ? featureState.referrals.history.map(item => `<article class="record-item"><div><strong>${escapeHtml(item.displayName || 'Referral')}</strong><span>${escapeHtml(item.status)} · ${money(item.rewardAmount)}</span></div></article>`).join('') : empty('No referrals yet', 'Copy your personal link to get started.');
+    } catch (error) {
+      featureState.referrals = null;
+      $('referralUrl').textContent = 'Referral link unavailable';
+      $('referralSummary').innerHTML = empty('Referral details unavailable', 'Please try again later.');
+      $('referralHistory').innerHTML = '';
+      throw error;
+    }
+  }
 
   const preferenceLabels = { portal: 'Portal notifications', email: 'Email notifications', upcomingVisits: 'Upcoming visit reminders', jobUpdates: 'Job status updates', invoices: 'Invoice and receipt alerts', seasonalRecommendations: 'Arizona seasonal recommendations' };
   function updateProfileCompletion() {
@@ -360,7 +378,7 @@
       featureState.account = response;
       populateAccountForm(response.account);
       window.ResidentialPortal?.updateUser?.(response.account);
-      toast('Profile saved and synced with the SMPLfix CRM.');
+      toast('Customer profile and settings saved.');
     } catch (error) {
       $('accountFormError').textContent = error.message || 'Profile could not be saved.';
       $('accountFormError').hidden = false;
@@ -395,7 +413,12 @@
     $('accountForm').addEventListener('submit', saveAccount);
     $('accountForm').addEventListener('input', updateProfileCompletion);
     $('openNotificationsButton').addEventListener('click', () => { location.hash = 'notifications'; });
-    $('copyReferralButton').addEventListener('click', async () => { await navigator.clipboard.writeText($('referralUrl').textContent); toast('Referral link copied.'); });
+    $('copyReferralButton').addEventListener('click', async event => {
+      const button = event.currentTarget;
+      if (button.disabled || !featureState.referrals?.referralUrl) return;
+      try { await navigator.clipboard.writeText($('referralUrl').textContent); toast('Referral link copied.'); }
+      catch (_error) { toast('The referral link could not be copied. Select and copy it manually.'); }
+    });
     document.addEventListener('click', async event => {
       const utilityFilter = event.target.closest('[data-utility-filter]'); if (utilityFilter) { featureState.utilityFilter = utilityFilter.dataset.utilityFilter; renderUtilities(); }
       const seasonal = event.target.closest('[data-seasonal-service]'); if (seasonal) { const input = document.querySelector(`[data-service-key="${CSS.escape(seasonal.dataset.seasonalService)}"]`); if (input) { input.checked = true; $('autopilotEnabled').checked = true; updateAutopilotSummary(); input.focus(); toast('Service added. Save your settings to confirm.'); } }

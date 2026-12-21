@@ -281,14 +281,26 @@ class APIService {
         });
     }
 
-    async login(email, password, returnTo = '') {
+    async previewActivation(token) {
+        return this.request('/auth/activation/preview', { method: 'POST', body: JSON.stringify({ token }) });
+    }
+
+    async completeActivation(token, password) {
+        return this.request('/auth/activation/complete', { method: 'POST', body: JSON.stringify({ token, password }) });
+    }
+
+    async login(email, password, returnTo = '', requestedPortal = '') {
         const response = await this.request('/auth/login', {
             method: 'POST',
-            body: JSON.stringify({ email, password, returnTo })
+            body: JSON.stringify({ email, password, returnTo, requestedPortal })
         });
         
         this.setSession(response);
         return response;
+    }
+
+    async verifyMfa(challengeToken, code, recoveryCode = '', returnTo = '') {
+        return this.request('/auth/mfa/verify', { method: 'POST', body: JSON.stringify({ challengeToken, code, recoveryCode, returnTo }) });
     }
 
     async getSession() {

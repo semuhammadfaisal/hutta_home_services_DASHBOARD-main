@@ -41,9 +41,9 @@ document.addEventListener('DOMContentLoaded', function () {
         passwordInput.removeAttribute('aria-invalid');
         confirmPasswordInput.removeAttribute('aria-invalid');
 
-        if (password.length < 8) {
+        if (password.length < 12) {
             passwordInput.setAttribute('aria-invalid', 'true');
-            showError('Your new password must contain at least 8 characters.');
+            showError('Your new password must contain at least 12 characters.');
             passwordInput.focus();
             return;
         }
@@ -97,15 +97,15 @@ document.addEventListener('DOMContentLoaded', function () {
     function updateStrength() {
         const value = passwordInput.value;
         let score = 0;
-        if (value.length >= 8) score += 1;
+        if (value.length >= 12) score += 1;
         if (value.length >= 12) score += 1;
         if (/[a-z]/.test(value) && /[A-Z]/.test(value)) score += 1;
         if (/\d/.test(value) && /[^A-Za-z0-9]/.test(value)) score += 1;
         passwordMeter.dataset.score = value ? String(Math.max(1, score)) : '0';
 
-        const labels = ['At least 8 characters', 'Password strength: weak', 'Password strength: fair', 'Password strength: good', 'Password strength: strong'];
+        const labels = ['At least 12 characters', 'Password strength: weak', 'Password strength: fair', 'Password strength: good', 'Password strength: strong'];
         passwordRules.textContent = labels[value ? Math.max(1, score) : 0];
-        passwordRules.dataset.tone = value && value.length < 8 ? 'danger' : (score >= 3 ? 'success' : '');
+        passwordRules.dataset.tone = value && value.length < 12 ? 'danger' : (score >= 3 ? 'success' : '');
     }
 
     function updateMatch() {

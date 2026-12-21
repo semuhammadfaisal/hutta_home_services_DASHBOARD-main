@@ -55,7 +55,7 @@ test('availability is explicit calendar data checked against compliance and over
 });
 
 test('agent approval sends password-free email and records delivery failures', () => {
-  const email = read('backend/utils/emailService.js').split('const sendAgentApprovalEmail =')[1].split('const sendWelcomeEmail =')[0];
+  const email = read('backend/utils/emailService.js').split('const sendAgentApprovalEmail =')[1].split('const sendCommercialApprovalEmail =')[0];
   assert.match(email, /buildPublicUrl\('\/pages\/login.html'\)/);
   assert.doesNotMatch(email, /\$\{password\}/);
   const users = read('backend/routes/users.js');

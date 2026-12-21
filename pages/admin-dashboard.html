@@ -42,7 +42,7 @@
     <link rel="stylesheet" href="../assets/css/agent-directory-admin.css?v=20261020-agent-directory">
     <link rel="stylesheet" href="../assets/css/agent-availability-admin.css?v=20261125-agent-availability">
     <link rel="stylesheet" href="../assets/css/commercial-setup-admin.css?v=20261026-commercial-setup">
-    <link rel="stylesheet" href="../assets/css/portal-accounts-admin.css?v=20261027-portal-accounts">
+    <link rel="stylesheet" href="../assets/css/portal-accounts-admin.css?v=20261209-real-signups">
     <link rel="stylesheet" href="../assets/css/incoming-quotes.css?v=20260806-workflow-monochrome">
     <link rel="stylesheet" href="../assets/css/outgoing-quotes.css?v=20261007-visible-send-anyway">
     <link rel="stylesheet" href="../assets/css/customer-approvals.css?v=20260806-workflow-monochrome">
@@ -973,7 +973,7 @@
 
         <section id="portal-accounts" class="content-section portal-accounts-section" aria-labelledby="portalAccountsTitle">
             <header class="portal-accounts-header">
-                <div><p class="page-eyebrow">People &amp; Admin</p><h1 id="portalAccountsTitle">Portal Accounts</h1><p>One staff workspace for residential clients, commercial organizations, real estate agents, and vendors.</p></div>
+                <div><p class="page-eyebrow">People &amp; Admin</p><h1 id="portalAccountsTitle">Portal Accounts</h1><p>Real customer and partner logins only. Internal records without a completed portal signup are excluded.</p></div>
                 <div class="portal-accounts-header-actions"><span id="portalAccountsUpdated" aria-live="polite"></span><button class="btn-secondary" id="portalAccountsRefresh" type="button"><i class="fas fa-sync-alt" aria-hidden="true"></i> Refresh</button></div>
             </header>
             <div id="portalAccountsStatus" class="portal-accounts-status" role="status" aria-live="polite"></div>
@@ -988,9 +988,10 @@
             <div id="portalAccountsDirectory" hidden>
                 <div class="portal-accounts-toolbar" role="search">
                     <label><span>Search accounts</span><input id="portalAccountsSearch" type="search" placeholder="Name, company, email, property, order or reference…" autocomplete="off"></label>
-                    <label><span>Status</span><select id="portalAccountsStatusFilter"><option value="">All statuses</option><option value="active">Active</option><option value="inactive">Inactive</option><option value="pending">Pending</option><option value="approved_active">Approved vendor</option><option value="compliance_incomplete">Compliance incomplete</option></select></label>
+                    <label><span>Login status</span><select id="portalAccountsStatusFilter"><option value="">All portal logins</option><option value="login_active">Active login</option><option value="login_inactive">Inactive login</option></select></label>
                     <label><span>Attention</span><select id="portalAccountsAttentionFilter"><option value="">All accounts</option><option value="needed">Needs attention</option></select></label>
                 </div>
+                <div id="portalAccountsDirectorySummary" class="portal-accounts-directory-summary" aria-live="polite"></div>
                 <div id="portalAccountsList" class="portal-accounts-list"></div>
             </div>
             <div id="portalAccountDetail" class="portal-account-detail" hidden aria-live="polite"></div>
@@ -4609,12 +4610,12 @@
                             </div>
                             <div class="form-group">
                                 <label for="newPassword">New password</label>
-                                <input type="password" id="newPassword" autocomplete="new-password" minlength="8" maxlength="128" required aria-describedby="newPasswordHelp">
-                                <small id="newPasswordHelp">Use 8–128 characters.</small>
+                                <input type="password" id="newPassword" autocomplete="new-password" minlength="12" maxlength="128" required aria-describedby="newPasswordHelp">
+                                <small id="newPasswordHelp">Use a unique passphrase of 12–128 characters.</small>
                             </div>
                             <div class="form-group">
                                 <label for="confirmPassword">Confirm new password</label>
-                                <input type="password" id="confirmPassword" autocomplete="new-password" minlength="8" maxlength="128" required>
+                                <input type="password" id="confirmPassword" autocomplete="new-password" minlength="12" maxlength="128" required>
                             </div>
                         </div>
                         <div class="profile-security-actions">
@@ -4989,15 +4990,10 @@
                     </div>
                     
                     <div class="user-create-field">
-                        <label for="newUserPassword">Temporary password <span aria-hidden="true">*</span></label>
-                        <div class="user-create-input user-create-password">
-                            <i class="fas fa-lock" aria-hidden="true"></i>
-                            <input type="password" id="newUserPassword" placeholder="Create a secure password" required minlength="8" autocomplete="new-password">
-                            <button type="button" id="newUserPasswordToggle" class="user-create-password-toggle" onclick="toggleNewUserPassword()" aria-label="Show password" aria-pressed="false">
-                                <i class="far fa-eye" aria-hidden="true"></i>
-                            </button>
+                        <div class="user-create-input">
+                            <i class="fas fa-shield-alt" aria-hidden="true"></i>
+                            <p>The team member will receive a secure activation link and create their own password.</p>
                         </div>
-                        <small><i class="fas fa-shield-alt" aria-hidden="true"></i> Use at least 8 characters.</small>
                     </div>
                     
                     <div class="user-create-field">
@@ -5018,14 +5014,10 @@
                         <div class="user-create-email-icon" aria-hidden="true">
                             <i class="fas fa-paper-plane"></i>
                         </div>
-                        <label class="user-create-email-option" for="sendEmailCheckbox">
-                            <strong>Send login credentials</strong>
-                            <span>Email this user their account details after creation.</span>
-                        </label>
-                        <label class="user-create-switch" aria-label="Send login credentials via email">
-                            <input type="checkbox" id="sendEmailCheckbox" checked>
-                            <span aria-hidden="true"></span>
-                        </label>
+                        <div class="user-create-email-option">
+                            <strong>Secure activation email</strong>
+                            <span>A single-use activation link will be queued automatically.</span>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -5035,7 +5027,7 @@
                 <div class="user-create-actions">
                     <button type="button" class="btn-secondary" onclick="closeAddUserModal()">Cancel</button>
                     <button type="button" id="createUserButton" class="btn-primary" onclick="saveNewUser()">
-                        <i class="fas fa-user-plus"></i> Create User
+                        <i class="fas fa-user-plus"></i> Invite User
                     </button>
                 </div>
             </div>
@@ -5235,7 +5227,7 @@
     <script src="../assets/js/agent-directory-admin.js?v=20261020-agent-directory"></script>
     <script src="../assets/js/agent-availability-admin.js?v=20261125-agent-availability"></script>
     <script src="../assets/js/commercial-setup-admin.js?v=20261026-commercial-setup"></script>
-    <script src="../assets/js/portal-accounts-admin.js?v=20261027-portal-accounts"></script>
+    <script src="../assets/js/portal-accounts-admin.js?v=20261209-real-signups"></script>
     <script src="../assets/js/autopilot-admin.js?v=20261011-autopilot-row-cleanup"></script>
     <script src="../assets/js/incoming-quotes.js?v=20261007-invitation-flow"></script>
     <script src="../assets/js/outgoing-quotes.js?v=20261202-client-vendor-requirements"></script>

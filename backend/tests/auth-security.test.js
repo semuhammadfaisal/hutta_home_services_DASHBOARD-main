@@ -61,11 +61,14 @@ test('login submit control uses dependency-free visible action and success icons
   assert.match(loginStyles, /\.submit-btn > :where\(\.submit-btn__arrow, \.submit-btn__success-icon\)/);
 });
 
-test('signup creates inactive pending approval requests and validates requested roles', () => {
+test('signup creates verification actions before any portal access and validates requested roles', () => {
   const authRoute = read('backend/routes/auth.js');
-  assert.match(authRoute, /\['admin', 'manager', 'account_rep'\]\.includes\(requestedRole\)/);
-  assert.match(authRoute, /role:\s*'pending'/);
-  assert.match(authRoute, /isActive:\s*false/);
+  const signupRoute = authRoute.split("router.post('/signup'")[1].split("router.post('/vendor-signup'")[0];
+  assert.match(signupRoute, /externalRoles\.includes\(requestedPortal\)/);
+  assert.doesNotMatch(signupRoute, /'admin'|'manager'|'account_rep'/);
+  assert.match(signupRoute, /requestSignupAction/);
+  assert.match(signupRoute, /status\(202\)/);
+  assert.doesNotMatch(signupRoute, /createSession/);
 });
 
 test('profile settings are database-backed, validated, and cannot self-escalate roles', () => {

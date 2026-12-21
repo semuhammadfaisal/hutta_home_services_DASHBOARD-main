@@ -18,11 +18,17 @@ test('login offers CRM, residential, real estate agent, commercial, and vendor w
   assert.match(html, /account permissions securely determine the portal you can open/i);
 });
 
-test('portal choice updates presentation and is remembered without becoming an authorization source', () => {
+test('portal choice is sent as a login constraint while routing remains server controlled', () => {
   const script = read('assets/js/login-script.js');
+  const api = read('assets/js/api-service.js');
+  const route = read('backend/routes/auth.js');
   const auth = read('backend/middleware/auth.js');
   assert.match(script, /smplfixPortalPreference/);
   assert.match(script, /selectedPortal\.destination/);
+  assert.match(script, /requestedPortal/);
+  assert.match(api, /JSON\.stringify\(\{ email, password, returnTo, requestedPortal \}\)/);
+  assert.match(route, /code: 'PORTAL_MISMATCH'/);
+  assert.match(route, /requestedPortal !== actualPortal/);
   assert.match(script, /response\.destination/);
   assert.doesNotMatch(script, /window\.location\.href\s*=\s*selectedPortal\.destination/);
   assert.match(auth, /destinationForRole\(req\.authUser\.role, requestedPath\)/);

@@ -69,43 +69,23 @@ function formatPhone(phone) {
 
 /**
  * Validate password strength
- * Requirements: 8+ chars, uppercase, lowercase, number, special char
+ * Requirements: a 12–128 character passphrase that is not a common password.
  * @param {string} password - Password to validate
  * @returns {object} - {valid: boolean, message: string}
  */
 function validatePassword(password) {
-    if (!password || password.length < 8) {
+    if (!password || password.length < 12 || password.length > 128) {
         return {
             valid: false,
-            message: 'Password must be at least 8 characters long'
+            message: 'Use a passphrase between 12 and 128 characters'
         };
     }
-    
-    if (!/[a-z]/.test(password)) {
+
+    const normalized = password.trim().toLowerCase();
+    if (['password1234', 'password123!', 'qwerty123456', 'letmein123456', 'admin12345678'].includes(normalized)) {
         return {
             valid: false,
-            message: 'Password must contain at least one lowercase letter'
-        };
-    }
-    
-    if (!/[A-Z]/.test(password)) {
-        return {
-            valid: false,
-            message: 'Password must contain at least one uppercase letter'
-        };
-    }
-    
-    if (!/\d/.test(password)) {
-        return {
-            valid: false,
-            message: 'Password must contain at least one number'
-        };
-    }
-    
-    if (!/[@$!%*?&#]/.test(password)) {
-        return {
-            valid: false,
-            message: 'Password must contain at least one special character (@$!%*?&#)'
+            message: 'Choose a less common passphrase'
         };
     }
     

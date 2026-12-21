@@ -44,6 +44,10 @@ const emailOutboxSchema = new mongoose.Schema({
       ,'residential_order_message_alert'
       ,'agent_portal_update'
       ,'homeowner_agent_action_reminder'
+      ,'account_activation'
+      ,'password_reset'
+      ,'account_approved'
+      ,'account_security_alert'
     ],
     required: true
   },
@@ -53,6 +57,7 @@ const emailOutboxSchema = new mongoose.Schema({
   intakeSubmissionId: { type: mongoose.Schema.Types.ObjectId, ref: 'IntakeSubmission' },
   orderId: { type: mongoose.Schema.Types.ObjectId, ref: 'Order' },
   transactionId: { type: mongoose.Schema.Types.ObjectId, ref: 'RealEstateTransaction' },
+  accountActionId: { type: mongoose.Schema.Types.ObjectId, ref: 'AccountAction', index: true },
   incomingQuoteId: { type: mongoose.Schema.Types.ObjectId, ref: 'IncomingQuote' },
   quoteInvitationId: { type: mongoose.Schema.Types.ObjectId, ref: 'QuoteInvitation' },
   outgoingQuoteId: { type: mongoose.Schema.Types.ObjectId, ref: 'OutgoingQuote' },

@@ -371,6 +371,21 @@ const sendPasswordResetEmail = async (email, resetToken) => {
   });
 };
 
+const sendAccountActionEmail = ({ recipients, token, requestedPortal, expiresAt, name, action }) => {
+  const activation = action === 'activation';
+  const page = activation ? '/pages/activate-account.html' : '/pages/reset-password.html';
+  const url = buildPublicUrl(`${page}?token=${encodeURIComponent(token)}`);
+  const title = activation ? 'Activate your SMPLfix account' : 'Reset your SMPLfix password';
+  const button = activation ? 'Activate account' : 'Reset password';
+  const expiry = expiresAt ? new Date(expiresAt).toLocaleString('en-US', { timeZone: 'America/Phoenix', dateStyle: 'medium', timeStyle: 'short' }) : activation ? '24 hours' : '1 hour';
+  return deliverEmail({
+    to: recipients,
+    subject: title,
+    text: `Hello ${name || 'there'},\n\n${activation ? 'Verify your email and create your password' : 'Choose a new password'}: ${url}\n\nThis single-use link expires ${expiry}. If you did not request this, ignore this email.`,
+    html: emailShell(title, `<p>Hello ${escapeHtml(name || 'there')},</p><p>${activation ? `Verify your email and create a secure password for the ${escapeHtml(String(requestedPortal || 'SMPLfix').replaceAll('_', ' '))} portal.` : 'Use this private link to choose a new password.'}</p><p><a class="btn" href="${url}">${button}</a></p><div class="panel"><p><strong>Single-use link:</strong> This link expires ${escapeHtml(expiry)}.</p><p>Do not forward this message or share the link.</p></div><p>If you did not request this action, you can safely ignore this email.</p>`, { preheader: title })
+  });
+};
+
 const sendAgentApprovalEmail = async (email, firstName, delivery = deliverEmail) => {
   const url = buildPublicUrl('/pages/login.html');
   return delivery({ to: email, subject: 'Your SMPLfix Agent Portal is ready',
@@ -381,35 +396,6 @@ const sendAgentApprovalEmail = async (email, firstName, delivery = deliverEmail)
 const sendCommercialApprovalEmail = async (email, firstName, delivery = deliverEmail) => {
   const url = buildPublicUrl('/pages/login.html');
   return delivery({ to: email, subject: 'Your SMPLfix Commercial Portal is ready', text: `Hello ${firstName || 'there'}, your commercial account is approved. Sign in with your existing password: ${url}`, html: emailShell('Your Commercial Portal is ready', `<p>Hello ${escapeHtml(firstName || 'there')},</p><p>Your commercial workspace access has been approved.</p><p><a class="btn" href="${url}">Sign in to SMPLfix</a></p><p>Use the password you created. Your assigned permissions control the properties and actions available to you.</p>`) });
-};
-
-const sendWelcomeEmail = async (email, password, firstName) => {
-  const loginUrl = getPublicAppUrl();
-  return deliverEmail({
-    to: email,
-    subject: 'Welcome to smplfix - Your Account Details',
-    text: `Hello ${firstName || 'there'},\n\nWelcome to smplfix.\n\nEmail: ${email}\nPassword: ${password}\n\nLogin: ${loginUrl}\n\nPlease change your password after your first login.`,
-    html: emailShell('Welcome to smplfix', `
-      <p>Hello ${escapeHtml(firstName || 'there')},</p>
-      <p>Your smplfix dashboard account has been created. Use the credentials below to sign in.</p>
-      <div class="credential-grid">
-        <div class="credential-row">
-          <p class="credential-label">Email Address</p>
-          <p class="credential-value">${escapeHtml(email)}</p>
-        </div>
-        <div class="credential-row">
-          <p class="credential-label">Temporary Password</p>
-          <p class="credential-value">${escapeHtml(password)}</p>
-        </div>
-      </div>
-      <p><a class="btn" href="${loginUrl}">Login to Dashboard</a></p>
-      <div class="warning">
-        <p><strong>Security recommendation</strong></p>
-        <p>Please change this temporary password after your first login.</p>
-      </div>
-      <p class="muted">If you have questions or need access help, contact your smplfix administrator.</p>
-    `, { preheader: 'Your smplfix dashboard login credentials are ready.' })
-  });
 };
 
 const sendVendorInvitationEmail = async ({ email, companyName, categoryLabel, token, expiresAt, personalMessage, purpose = 'initial' }) => {
@@ -812,7 +798,7 @@ module.exports = {
   vendorInvitationEmailShell,
   vendorLifecycleEmailShell,
   sendPasswordResetEmail,
-  sendWelcomeEmail,
+  sendAccountActionEmail,
   sendAgentApprovalEmail,
   sendCommercialApprovalEmail,
   sendVendorInvitationEmail,

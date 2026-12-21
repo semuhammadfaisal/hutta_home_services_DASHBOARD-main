@@ -61,7 +61,7 @@
                 <header class="auth-card__header">
                     <span class="auth-badge"><i class="fa-regular fa-user" aria-hidden="true"></i> New account</span>
                     <h1 id="signupTitle">Request access.</h1>
-                    <p>Set up your profile. An administrator will confirm your access level.</p>
+                    <p>Tell us who you are. We’ll verify your email before any account access is created.</p>
                 </header>
 
                 <form id="signupForm" class="auth-form" novalidate>
@@ -70,14 +70,13 @@
                         <div class="field-control field-control--select">
                             <i class="fa-solid fa-layer-group" aria-hidden="true"></i>
                             <select id="signupPortal" name="signupPortal" aria-describedby="signupPortalHelp">
-                                <option value="crm">Internal / CRM</option>
-                                <option value="residential">Residential Client Portal</option>
+                                <option value="residential" selected>Residential Client Portal</option>
                                 <option value="real_estate_agent">Real Estate Agent Portal</option>
                                 <option value="commercial">Commercial Client / Property Manager Portal</option>
                                 <option value="vendor">Vendor Portal</option>
                             </select>
                         </div>
-                        <small id="signupPortalHelp" aria-live="polite">CRM access requires administrator approval.</small>
+                        <small id="signupPortalHelp" aria-live="polite">Account access requires verification and authorization.</small>
                     </div>
                     <div class="form-grid">
                         <div class="field-group">
@@ -96,24 +95,7 @@
                             </div>
                         </div>
 
-                        <div class="field-group">
-                            <label for="password">Password</label>
-                            <div class="field-control field-control--password">
-                                <i class="fa-solid fa-lock" aria-hidden="true"></i>
-                                <input type="password" id="password" name="password" placeholder="Minimum 8 characters" autocomplete="new-password" aria-describedby="passwordHelp errorMessage" required>
-                                <button type="button" class="password-toggle" id="togglePassword" aria-label="Show password" aria-pressed="false"><i class="fa-regular fa-eye" aria-hidden="true"></i></button>
-                            </div>
-                            <small id="passwordHelp">Use at least 8 characters.</small>
-                        </div>
-
-                        <div class="field-group">
-                            <label for="confirmPassword">Confirm password</label>
-                            <div class="field-control field-control--password">
-                                <i class="fa-solid fa-lock" aria-hidden="true"></i>
-                                <input type="password" id="confirmPassword" name="confirmPassword" placeholder="Repeat your password" autocomplete="new-password" aria-describedby="errorMessage" required>
-                                <button type="button" class="password-toggle" id="toggleConfirmPassword" aria-label="Show confirmed password" aria-pressed="false"><i class="fa-regular fa-eye" aria-hidden="true"></i></button>
-                            </div>
-                        </div>
+                        <div class="field-group signup-verification-note"><strong><i class="fa-solid fa-envelope-circle-check" aria-hidden="true"></i> Passwords are created after email verification.</strong><small>We will send a private, single-use activation link. SMPLfix never emails temporary passwords.</small></div>
                     </div>
 
                     <fieldset id="vendorSignupFields" class="form-grid" hidden disabled>
@@ -131,20 +113,6 @@
                         <div class="field-group"><label for="vendorRocClassification">ROC classification</label><div class="field-control"><input id="vendorRocClassification" name="rocClassification" maxlength="160"></div></div>
                         <p>After creating your account, complete the agreement, W-9, insurance, and hosted Stripe payout setup securely inside your Vendor Portal. Do not enter tax IDs or bank details here.</p>
                     </fieldset>
-
-                    <div class="field-group" id="crmRoleGroup">
-                        <label for="requestedRole">Requested role</label>
-                        <div class="field-control field-control--select">
-                            <i class="fa-solid fa-user-tag" aria-hidden="true"></i>
-                            <select id="requestedRole" name="requestedRole" aria-describedby="roleHelp errorMessage" required>
-                                <option value="">Select the access you need</option>
-                                <option value="account_rep">Account Representative - Sales &amp; Customer Service</option>
-                                <option value="manager">Manager - Operations &amp; Team Management</option>
-                                <option value="admin">Administrator - Full System Access</option>
-                            </select>
-                        </div>
-                        <small id="roleHelp">Your administrator will review this selection before enabling access.</small>
-                    </div>
 
                     <label class="check-control">
                         <input type="checkbox" id="agreeTerms" name="agreeTerms" required>

@@ -3,7 +3,7 @@ const bcrypt = require('bcryptjs');
 
 const userSchema = new mongoose.Schema({
   email: { type: String, required: true, unique: true, trim: true, lowercase: true, maxlength: 254 },
-  password: { type: String, required: true, minlength: 8 },
+  password: { type: String, required() { return this.credentialState === 'active'; }, minlength: 12 },
   firstName: { type: String, required: true, trim: true, maxlength: 80 },
   lastName: { type: String, required: true, trim: true, maxlength: 80 },
   role: { type: String, enum: ['admin', 'manager', 'account_rep', 'residential', 'real_estate_agent', 'commercial', 'vendor', 'pending'], default: 'pending' },
@@ -13,8 +13,16 @@ const userSchema = new mongoose.Schema({
   department: { type: String, trim: true, maxlength: 100 },
   avatar: String,
   isActive: { type: Boolean, default: true },
-  resetPasswordToken: String,
-  resetPasswordExpiry: Date,
+  credentialState: { type: String, enum: ['invited', 'pending_review', 'active', 'disabled'], default: 'active', index: true },
+  emailVerifiedAt: Date,
+  passwordSetAt: Date,
+  mfa: {
+    enabled: { type: Boolean, default: false },
+    secretEncrypted: { type: String, select: false },
+    recoveryCodeHashes: { type: [String], select: false, default: undefined },
+    enrolledAt: Date,
+    resetAt: Date
+  },
   commercialApprovalEmail: {
     status: { type: String, enum: ['accepted', 'failed'] },
     attemptedAt: Date,
@@ -37,7 +45,7 @@ userSchema.pre('save', async function(next) {
 });
 
 userSchema.methods.comparePassword = async function(password) {
-  return bcrypt.compare(password, this.password);
+  return Boolean(this.password) && bcrypt.compare(password, this.password);
 };
 
 module.exports = mongoose.model('User', userSchema);

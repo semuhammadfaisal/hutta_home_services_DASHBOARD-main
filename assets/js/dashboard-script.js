@@ -11493,11 +11493,9 @@ window.deleteUser = deleteUser;
 // Add User Functions
 function showAddUserModal() {
     document.getElementById('addUserForm').reset();
-    document.getElementById('sendEmailCheckbox').checked = true;
     const modal = document.getElementById('addUserModal');
     modal.classList.add('show');
     modal.setAttribute('aria-hidden', 'false');
-    resetNewUserPasswordVisibility();
     window.setTimeout(() => document.getElementById('newUserFirstName')?.focus(), 120);
 }
 
@@ -11505,29 +11503,6 @@ function closeAddUserModal() {
     const modal = document.getElementById('addUserModal');
     modal.classList.remove('show');
     modal.setAttribute('aria-hidden', 'true');
-}
-
-function resetNewUserPasswordVisibility() {
-    const passwordInput = document.getElementById('newUserPassword');
-    const toggleButton = document.getElementById('newUserPasswordToggle');
-    if (!passwordInput || !toggleButton) return;
-
-    passwordInput.type = 'password';
-    toggleButton.setAttribute('aria-label', 'Show password');
-    toggleButton.setAttribute('aria-pressed', 'false');
-    toggleButton.innerHTML = '<i class="far fa-eye" aria-hidden="true"></i>';
-}
-
-function toggleNewUserPassword() {
-    const passwordInput = document.getElementById('newUserPassword');
-    const toggleButton = document.getElementById('newUserPasswordToggle');
-    if (!passwordInput || !toggleButton) return;
-
-    const shouldShow = passwordInput.type === 'password';
-    passwordInput.type = shouldShow ? 'text' : 'password';
-    toggleButton.setAttribute('aria-label', shouldShow ? 'Hide password' : 'Show password');
-    toggleButton.setAttribute('aria-pressed', String(shouldShow));
-    toggleButton.innerHTML = `<i class="far ${shouldShow ? 'fa-eye-slash' : 'fa-eye'}" aria-hidden="true"></i>`;
 }
 
 async function saveNewUser() {
@@ -11546,19 +11521,13 @@ async function saveNewUser() {
         firstName: document.getElementById('newUserFirstName').value.trim(),
         lastName: document.getElementById('newUserLastName').value.trim(),
         email: document.getElementById('newUserEmail').value.trim().toLowerCase(),
-        password: document.getElementById('newUserPassword').value,
         role: document.getElementById('newUserRole').value
     };
     
     try {
         await window.APIService.createUser(userData);
         
-        const sendEmail = document.getElementById('sendEmailCheckbox').checked;
-        if (sendEmail) {
-            showToast('User created. Login credentials were sent by email.', 'success');
-        } else {
-            showToast('User created.', 'success');
-        }
+        showToast('User invited. A secure activation link was queued for email.', 'success');
         
         closeAddUserModal();
         await loadUsersSection();

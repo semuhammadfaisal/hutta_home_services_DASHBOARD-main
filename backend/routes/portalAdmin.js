@@ -33,6 +33,8 @@ const VendorInvoice = require('../models/VendorInvoice');
 const VendorPayout = require('../models/VendorPayout');
 const VendorPerformanceEvent = require('../models/VendorPerformanceEvent');
 const SecurityAuditEvent = require('../models/SecurityAuditEvent');
+const AccountAction = require('../models/AccountAction');
+const EmailOutbox = require('../models/EmailOutbox');
 const { complianceChecklist } = require('../utils/vendorCompliance');
 const { calculateAccessExpiry } = require('../utils/agentAccess');
 const { homeownerOnboarding, publicOnboarding } = require('../utils/agentOnboarding');
@@ -88,7 +90,23 @@ function safeOrganization(org) {
 }
 
 function safeVendor(vendor) {
-  return { id: id(vendor._id), name: vendor.name, companyName: vendor.companyName, legalBusinessName: vendor.legalBusinessName, email: vendor.email, phone: vendor.phone, category: vendor.category, rating: vendor.rating, serviceArea: vendor.serviceArea, trades: vendor.trades, licensedTrade: vendor.licensedTrade, rocLicenseNumber: vendor.rocLicenseNumber, rocLicenseTypeClassification: vendor.rocLicenseTypeClassification, rocLicenseExpirationDate: vendor.rocLicenseExpirationDate, insuranceExpirationDate: vendor.insuranceExpirationDate, onboardingStatus: vendor.onboardingStatus, portalStatus: vendor.portalStatus, isActive: vendor.isActive, createdAt: vendor.createdAt };
+  return { id: id(vendor._id), name: vendor.name, companyName: vendor.companyName, legalBusinessName: vendor.legalBusinessName, email: vendor.email, phone: vendor.phone, category: vendor.category, rating: vendor.rating, serviceArea: vendor.serviceArea, trades: vendor.trades, licensedTrade: vendor.licensedTrade, rocLicenseNumber: vendor.rocLicenseNumber, rocLicenseTypeClassification: vendor.rocLicenseTypeClassification, rocLicenseExpirationDate: vendor.rocLicenseExpirationDate, insuranceExpirationDate: vendor.insuranceExpirationDate, onboardingSource: vendor.onboardingSource, onboardingStatus: vendor.onboardingStatus, portalStatus: vendor.portalStatus, isActive: vendor.isActive, createdAt: vendor.createdAt };
+}
+
+function portalSignupSummary(memberships, userMap) {
+  const userIds = [...new Set((memberships || []).map(item => id(item.userId)).filter(userId => userMap.has(userId)))];
+  const users = userIds.map(userId => userMap.get(userId)).sort((a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0));
+  const activeMembershipIds = new Set((memberships || []).filter(item => item.status === 'active').map(item => id(item.userId)));
+  const activeUsers = users.filter(user => user.isActive !== false && activeMembershipIds.has(id(user._id)));
+  const primary = activeUsers[0] || users[0] || null;
+  return {
+    portalEmail: primary?.email || '',
+    portalUserName: primary ? [primary.firstName, primary.lastName].filter(Boolean).join(' ') : '',
+    loginCount: users.length,
+    activeLoginCount: activeUsers.length,
+    loginStatus: activeUsers.length ? 'active' : 'inactive',
+    signedUpAt: users[0]?.createdAt || null
+  };
 }
 
 async function nextCounter(name, session) {
@@ -112,23 +130,35 @@ async function audit(req, payload) {
 router.get('/overview', async (_req, res, next) => {
   try {
     const now = new Date(); const soon = new Date(now.getTime() + 30 * 86400000);
-    const residentialUserIds = await User.distinct('_id', { role: 'residential', isActive: true });
-    const residentialCustomerIds = await PropertyMembership.distinct('customerId', { userId: { $in: residentialUserIds }, relationship: { $in: ['owner', 'household_member'] }, status: 'active' });
+    const [residentialUserIds, commercialUserIds, vendorUserIds, selfSignupVendorIds, activePropertyCustomerIds] = await Promise.all([
+      User.distinct('_id', { role: 'residential' }),
+      User.distinct('_id', { role: 'commercial' }),
+      User.distinct('_id', { role: 'vendor' }),
+      Vendor.distinct('_id', { onboardingSource: 'self_signup' }),
+      Property.distinct('ownerCustomerId', { status: 'active' })
+    ]);
+    const [residentialCustomerIds, commercialOrganizationIds, memberLinkedVendorIds] = await Promise.all([
+      PropertyMembership.distinct('customerId', { userId: { $in: residentialUserIds }, relationship: { $in: ['owner', 'household_member'] } }),
+      CommercialMembership.distinct('organizationId', { userId: { $in: commercialUserIds } }),
+      VendorPortalMembership.distinct('vendorId', { userId: { $in: vendorUserIds } })
+    ]);
+    const signedUpVendorIds = [...new Set([...selfSignupVendorIds, ...memberLinkedVendorIds].map(id))];
     const [residential, commercial, agents, vendors, pendingUsers, setupRequests, vendorWarnings, agentExpiring, accountsWithoutProperties, activeMembers, unassignedOrders, recentPortalOrders] = await Promise.all([
-      Customer.countDocuments({ status: 'active', $or: [{ _id: { $in: residentialCustomerIds } }, { customerType: 'residential' }] }),
-      CommercialOrganization.countDocuments({ status: { $ne: 'archived' } }),
-      User.countDocuments({ role: 'real_estate_agent', isActive: true }),
-      Vendor.countDocuments({ portalStatus: { $exists: true }, isActive: true }),
-      User.countDocuments({ role: 'pending', isActive: true }),
+      Customer.countDocuments({ _id: { $in: residentialCustomerIds } }),
+      CommercialOrganization.countDocuments({ _id: { $in: commercialOrganizationIds } }),
+      User.countDocuments({ role: 'real_estate_agent' }),
+      Vendor.countDocuments({ _id: { $in: signedUpVendorIds } }),
+      User.countDocuments({ role: 'pending' }),
       require('../models/CommercialSetupRequest').countDocuments({ status: 'pending' }),
-      Vendor.countDocuments({ isActive: true, $or: [{ insuranceExpirationDate: { $lte: soon } }, { rocLicenseExpirationDate: { $lte: soon } }, { portalStatus: 'compliance_incomplete' }] }),
+      Vendor.countDocuments({ _id: { $in: signedUpVendorIds }, $or: [{ insuranceExpirationDate: { $lte: soon } }, { rocLicenseExpirationDate: { $lte: soon } }, { portalStatus: 'compliance_incomplete' }] }),
       RealEstateTransaction.countDocuments({ status: 'active', accessEndsAt: { $gt: now, $lte: soon } }),
-      Customer.countDocuments({ status: 'active', _id: { $in: residentialCustomerIds, $nin: await Property.distinct('ownerCustomerId', { status: 'active' }) } }),
+      Customer.countDocuments({ _id: { $in: residentialCustomerIds, $nin: activePropertyCustomerIds } }),
       PropertyMembership.countDocuments(nowActive),
       Order.countDocuments({ status: { $nin: ['completed', 'cancelled'] }, $and: [{ $or: [{ vendorAssignments: { $exists: false } }, { vendorAssignments: { $size: 0 } }] }, { $or: [{ vendor: null }, { vendor: { $exists: false } }] }] }),
       Order.find({ source: { $in: ['residential_portal', 'agent_portal', 'commercial_portal'] } }).select('_id orderId requestReference customerId propertyId service source status workflowStatus priority createdAt').sort({ createdAt: -1 }).limit(12).lean()
     ]);
-    res.json({ totals: { residential, commercial, agents, vendors, activeMembers }, attention: { pendingApprovals: pendingUsers, commercialSetupRequests: setupRequests, vendorComplianceWarnings: vendorWarnings, agentAccessExpiringSoon: agentExpiring, accountsWithoutProperties, unassignedOrders }, recentPortalOrders: recentPortalOrders.map(safeOrder), capabilities: { canManage: MANAGE_ROLES.has(_req.user.role) } });
+    const [pendingActivations, failedAccountEmails] = await Promise.all([AccountAction.countDocuments({ purpose: 'activation', status: 'pending', expiresAt: { $gt: now } }), EmailOutbox.countDocuments({ type: { $in: ['account_activation', 'password_reset', 'account_approved', 'account_security_alert'] }, status: 'permanently_failed' })]);
+    res.json({ totals: { residential, commercial, agents, vendors, activeMembers }, attention: { pendingApprovals: pendingUsers, pendingActivations, failedAccountEmails, commercialSetupRequests: setupRequests, vendorComplianceWarnings: vendorWarnings, agentAccessExpiringSoon: agentExpiring, accountsWithoutProperties, unassignedOrders }, recentPortalOrders: recentPortalOrders.map(safeOrder), capabilities: { canManage: MANAGE_ROLES.has(_req.user.role) } });
   } catch (error) { next(error); }
 });
 
@@ -138,46 +168,57 @@ router.get('/accounts', async (req, res, next) => {
     const result = { residential: [], commercial: [], agents: [], vendors: [] };
     const related = { customerIds: [], organizationIds: [], agentIds: [], vendorIds: [] };
     if (rx) {
-      const [matchedProperties, matchedOrders] = await Promise.all([
+      const [matchedProperties, matchedOrders, matchedPortalUsers] = await Promise.all([
         Property.find({ $or: [{ label: rx }, { addressLine1: rx }, { addressLine2: rx }, { city: rx }, { state: rx }, { postalCode: rx }] }).select('_id ownerCustomerId').limit(500).lean(),
-        Order.find({ $or: [{ orderId: rx }, { workOrderNumber: rx }, { requestReference: rx }, { service: rx }, { 'customer.name': rx }, { 'customer.email': rx }, { 'commercialContext.purchaseOrderNumber': rx }] }).select('_id customerId propertyId residentialRequest.transactionId commercialContext.organizationId vendor vendorAssignments.vendor').limit(500).lean()
+        Order.find({ $or: [{ orderId: rx }, { workOrderNumber: rx }, { requestReference: rx }, { service: rx }, { 'customer.name': rx }, { 'customer.email': rx }, { 'commercialContext.purchaseOrderNumber': rx }] }).select('_id customerId propertyId residentialRequest.transactionId commercialContext.organizationId vendor vendorAssignments.vendor').limit(500).lean(),
+        User.find({ role: { $in: ['residential', 'commercial', 'real_estate_agent', 'vendor'] }, $or: [{ firstName: rx }, { lastName: rx }, { email: rx }, { phone: rx }] }).select('_id role').limit(500).lean()
       ]);
       related.customerIds = [...new Set([...matchedProperties.map(x => id(x.ownerCustomerId)), ...matchedOrders.map(x => id(x.customerId))].filter(Boolean))];
       const propertyIds = [...new Set([...matchedProperties.map(x => id(x._id)), ...matchedOrders.map(x => id(x.propertyId))].filter(Boolean))];
       const transactionIds = matchedOrders.map(x => x.residentialRequest?.transactionId).filter(Boolean);
-      const [locations, transactions] = await Promise.all([
+      const residentialMatches = matchedPortalUsers.filter(user => user.role === 'residential').map(user => user._id); const commercialMatches = matchedPortalUsers.filter(user => user.role === 'commercial').map(user => user._id); const vendorMatches = matchedPortalUsers.filter(user => user.role === 'vendor').map(user => user._id);
+      const [locations, transactions, matchedResidentialMemberships, matchedCommercialMemberships, matchedVendorMemberships] = await Promise.all([
         CommercialLocation.find({ propertyId: { $in: propertyIds } }).select('organizationId').lean(),
-        RealEstateTransaction.find({ $or: [{ _id: { $in: transactionIds } }, { propertyId: { $in: propertyIds } }, { customerId: { $in: related.customerIds } }] }).select('agentUserId').lean()
+        RealEstateTransaction.find({ $or: [{ _id: { $in: transactionIds } }, { propertyId: { $in: propertyIds } }, { customerId: { $in: related.customerIds } }] }).select('agentUserId').lean(),
+        PropertyMembership.find({ userId: { $in: residentialMatches }, relationship: { $in: ['owner', 'household_member'] } }).select('customerId').lean(),
+        CommercialMembership.find({ userId: { $in: commercialMatches } }).select('organizationId').lean(),
+        VendorPortalMembership.find({ userId: { $in: vendorMatches } }).select('vendorId').lean()
       ]);
-      related.organizationIds = [...new Set([...locations.map(x => id(x.organizationId)), ...matchedOrders.map(x => id(x.commercialContext?.organizationId))].filter(Boolean))];
-      related.agentIds = [...new Set(transactions.map(x => id(x.agentUserId)).filter(Boolean))];
-      related.vendorIds = [...new Set(matchedOrders.flatMap(x => [id(x.vendor), ...(x.vendorAssignments || []).map(a => id(a.vendor))]).filter(Boolean))];
+      related.customerIds = [...new Set([...related.customerIds, ...matchedResidentialMemberships.map(x => id(x.customerId))].filter(Boolean))];
+      related.organizationIds = [...new Set([...locations.map(x => id(x.organizationId)), ...matchedOrders.map(x => id(x.commercialContext?.organizationId)), ...matchedCommercialMemberships.map(x => id(x.organizationId))].filter(Boolean))];
+      related.agentIds = [...new Set([...transactions.map(x => id(x.agentUserId)), ...matchedPortalUsers.filter(user => user.role === 'real_estate_agent').map(user => id(user._id))].filter(Boolean))];
+      related.vendorIds = [...new Set([...matchedOrders.flatMap(x => [id(x.vendor), ...(x.vendorAssignments || []).map(a => id(a.vendor))]), ...matchedVendorMemberships.map(x => id(x.vendorId))].filter(Boolean))];
     }
     if (['all', 'residential'].includes(type)) {
       const residentialUserIds = await User.distinct('_id', { role: 'residential' });
-      const residentialCustomerIds = await PropertyMembership.distinct('customerId', { userId: { $in: residentialUserIds }, relationship: { $in: ['owner', 'household_member'] } });
-      const customerFilters = [{ $or: [{ _id: { $in: residentialCustomerIds } }, { customerType: 'residential' }] }];
-      if (status) customerFilters.push({ status });
+      const residentialMemberships = await PropertyMembership.find({ userId: { $in: residentialUserIds }, relationship: { $in: ['owner', 'household_member'] } }).select('userId customerId status createdAt').lean();
+      const residentialCustomerIds = [...new Set(residentialMemberships.map(item => id(item.customerId)).filter(Boolean))];
+      const customerFilters = [{ _id: { $in: residentialCustomerIds } }];
       if (rx) customerFilters.push({ $or: [{ name: rx }, { email: rx }, { phone: rx }, { _id: { $in: related.customerIds } }] });
       const customers = await Customer.find({ $and: customerFilters }).select('_id name email phone customerType status totalOrders totalSpent createdAt').sort({ updatedAt: -1 }).limit(250).lean();
-      const customerIds = customers.map(item => item._id); const [propertyCounts, memberCounts, orderCounts] = await Promise.all([Property.aggregate([{ $match: { ownerCustomerId: { $in: customerIds }, status: 'active' } }, { $group: { _id: '$ownerCustomerId', count: { $sum: 1 } } }]), PropertyMembership.aggregate([{ $match: { customerId: { $in: customerIds }, status: 'active' } }, { $group: { _id: '$customerId', count: { $sum: 1 } } }]), Order.aggregate([{ $match: { customerId: { $in: customerIds } } }, { $group: { _id: '$customerId', count: { $sum: 1 } } }])]);
+      const customerIds = customers.map(item => item._id); const [propertyCounts, memberCounts, orderCounts, portalUsers] = await Promise.all([Property.aggregate([{ $match: { ownerCustomerId: { $in: customerIds }, status: 'active' } }, { $group: { _id: '$ownerCustomerId', count: { $sum: 1 } } }]), PropertyMembership.aggregate([{ $match: { customerId: { $in: customerIds }, status: 'active' } }, { $group: { _id: '$customerId', count: { $sum: 1 } } }]), Order.aggregate([{ $match: { customerId: { $in: customerIds } } }, { $group: { _id: '$customerId', count: { $sum: 1 } } }]), User.find({ _id: { $in: residentialUserIds } }).select('_id firstName lastName email isActive createdAt').lean()]);
       const pc = new Map(propertyCounts.map(x => [id(x._id), x.count])); const mc = new Map(memberCounts.map(x => [id(x._id), x.count])); const oc = new Map(orderCounts.map(x => [id(x._id), x.count]));
-      result.residential = customers.map(item => ({ ...safeCustomer(item), propertyCount: pc.get(id(item._id)) || 0, memberCount: mc.get(id(item._id)) || 0, orderCount: oc.get(id(item._id)) || 0, needsAttention: !(pc.get(id(item._id)) && mc.get(id(item._id))) }));
+      const userMap = new Map(portalUsers.map(user => [id(user._id), user])); const membershipsByCustomer = new Map(); residentialMemberships.forEach(member => { const key = id(member.customerId); membershipsByCustomer.set(key, [...(membershipsByCustomer.get(key) || []), member]); });
+      result.residential = customers.map(item => ({ ...safeCustomer(item), ...portalSignupSummary(membershipsByCustomer.get(id(item._id)), userMap), propertyCount: pc.get(id(item._id)) || 0, memberCount: mc.get(id(item._id)) || 0, orderCount: oc.get(id(item._id)) || 0, needsAttention: !(pc.get(id(item._id)) && mc.get(id(item._id))) })).filter(item => !status || item.loginStatus === status.replace('login_', ''));
     }
     if (['all', 'commercial'].includes(type)) {
-      const orgs = await CommercialOrganization.find({ ...(status ? { status } : {}), ...(rx ? { $or: [{ name: rx }, { legalName: rx }, { organizationCode: rx }, { _id: { $in: related.organizationIds } }] } : {}) }).sort({ updatedAt: -1 }).limit(250).lean(); const orgIds = orgs.map(x => x._id);
-      const [locations, members, orders] = await Promise.all([CommercialLocation.aggregate([{ $match: { organizationId: { $in: orgIds }, status: 'active' } }, { $group: { _id: '$organizationId', count: { $sum: 1 } } }]), CommercialMembership.aggregate([{ $match: { organizationId: { $in: orgIds }, status: 'active' } }, { $group: { _id: '$organizationId', count: { $sum: 1 } } }]), Order.aggregate([{ $match: { 'commercialContext.organizationId': { $in: orgIds } } }, { $group: { _id: '$commercialContext.organizationId', count: { $sum: 1 } } }])]); const lm = new Map(locations.map(x => [id(x._id), x.count])); const mm = new Map(members.map(x => [id(x._id), x.count])); const om = new Map(orders.map(x => [id(x._id), x.count]));
-      result.commercial = orgs.map(item => ({ ...safeOrganization(item), locationCount: lm.get(id(item._id)) || 0, memberCount: mm.get(id(item._id)) || 0, orderCount: om.get(id(item._id)) || 0, needsAttention: !(lm.get(id(item._id)) && mm.get(id(item._id))) }));
+      const commercialUserIds = await User.distinct('_id', { role: 'commercial' }); const commercialMemberships = await CommercialMembership.find({ userId: { $in: commercialUserIds } }).select('userId organizationId status createdAt').lean(); const signedUpOrganizationIds = [...new Set(commercialMemberships.map(item => id(item.organizationId)).filter(Boolean))];
+      const orgs = await CommercialOrganization.find({ _id: { $in: signedUpOrganizationIds }, ...(rx ? { $or: [{ name: rx }, { legalName: rx }, { organizationCode: rx }, { _id: { $in: related.organizationIds } }] } : {}) }).sort({ updatedAt: -1 }).limit(250).lean(); const orgIds = orgs.map(x => x._id);
+      const [locations, members, orders, portalUsers] = await Promise.all([CommercialLocation.aggregate([{ $match: { organizationId: { $in: orgIds }, status: 'active' } }, { $group: { _id: '$organizationId', count: { $sum: 1 } } }]), CommercialMembership.aggregate([{ $match: { organizationId: { $in: orgIds }, status: 'active' } }, { $group: { _id: '$organizationId', count: { $sum: 1 } } }]), Order.aggregate([{ $match: { 'commercialContext.organizationId': { $in: orgIds } } }, { $group: { _id: '$commercialContext.organizationId', count: { $sum: 1 } } }]), User.find({ _id: { $in: commercialUserIds } }).select('_id firstName lastName email isActive createdAt').lean()]); const lm = new Map(locations.map(x => [id(x._id), x.count])); const mm = new Map(members.map(x => [id(x._id), x.count])); const om = new Map(orders.map(x => [id(x._id), x.count]));
+      const userMap = new Map(portalUsers.map(user => [id(user._id), user])); const membershipsByOrg = new Map(); commercialMemberships.forEach(member => { const key = id(member.organizationId); membershipsByOrg.set(key, [...(membershipsByOrg.get(key) || []), member]); });
+      result.commercial = orgs.map(item => ({ ...safeOrganization(item), ...portalSignupSummary(membershipsByOrg.get(id(item._id)), userMap), locationCount: lm.get(id(item._id)) || 0, memberCount: mm.get(id(item._id)) || 0, orderCount: om.get(id(item._id)) || 0, needsAttention: !(lm.get(id(item._id)) && mm.get(id(item._id))) })).filter(item => !status || item.loginStatus === status.replace('login_', ''));
     }
     if (['all', 'agent', 'agents'].includes(type)) {
       const profileMatches = rx ? await RealEstateAgentProfile.find({ $or: [{ displayName: rx }, { brokerageName: rx }, { licenseNumber: rx }, { referralCode: rx }] }).select('userId').lean() : [];
       const profileAgentIds = [...new Set([...related.agentIds, ...profileMatches.map(x => id(x.userId))])];
-      const users = await User.find({ role: 'real_estate_agent', ...(status ? { isActive: status === 'active' } : {}), ...(rx ? { $or: [{ firstName: rx }, { lastName: rx }, { email: rx }, { _id: { $in: profileAgentIds } }] } : {}) }).select('_id firstName lastName email phone role isActive createdAt').sort({ updatedAt: -1 }).limit(250).lean(); const ids = users.map(x => x._id); const profiles = await RealEstateAgentProfile.find({ userId: { $in: ids } }).select('userId displayName brokerageName licenseNumber referralCode status').lean(); const transactions = await RealEstateTransaction.aggregate([{ $match: { agentUserId: { $in: ids } } }, { $group: { _id: '$agentUserId', count: { $sum: 1 }, active: { $sum: { $cond: [{ $eq: ['$status', 'active'] }, 1, 0] } } } }]); const pm = new Map(profiles.map(x => [id(x.userId), x])); const tm = new Map(transactions.map(x => [id(x._id), x]));
-      result.agents = users.map(user => ({ ...safeUser(user), profile: pm.get(id(user._id)) ? { displayName: pm.get(id(user._id)).displayName, brokerageName: pm.get(id(user._id)).brokerageName, licenseNumber: pm.get(id(user._id)).licenseNumber, referralCode: pm.get(id(user._id)).referralCode, status: pm.get(id(user._id)).status } : null, transactionCount: tm.get(id(user._id))?.count || 0, activeTransactionCount: tm.get(id(user._id))?.active || 0, needsAttention: !pm.get(id(user._id)) }));
+      const activeFilter = status ? { isActive: status.replace('login_', '') === 'active' } : {}; const users = await User.find({ role: 'real_estate_agent', ...activeFilter, ...(rx ? { $or: [{ firstName: rx }, { lastName: rx }, { email: rx }, { _id: { $in: profileAgentIds } }] } : {}) }).select('_id firstName lastName email phone role isActive createdAt').sort({ updatedAt: -1 }).limit(250).lean(); const ids = users.map(x => x._id); const profiles = await RealEstateAgentProfile.find({ userId: { $in: ids } }).select('userId displayName brokerageName licenseNumber referralCode status').lean(); const transactions = await RealEstateTransaction.aggregate([{ $match: { agentUserId: { $in: ids } } }, { $group: { _id: '$agentUserId', count: { $sum: 1 }, active: { $sum: { $cond: [{ $eq: ['$status', 'active'] }, 1, 0] } } } }]); const pm = new Map(profiles.map(x => [id(x.userId), x])); const tm = new Map(transactions.map(x => [id(x._id), x]));
+      result.agents = users.map(user => ({ ...safeUser(user), portalEmail: user.email, portalUserName: [user.firstName, user.lastName].filter(Boolean).join(' '), loginCount: 1, activeLoginCount: user.isActive ? 1 : 0, loginStatus: user.isActive ? 'active' : 'inactive', signedUpAt: user.createdAt, profile: pm.get(id(user._id)) ? { displayName: pm.get(id(user._id)).displayName, brokerageName: pm.get(id(user._id)).brokerageName, licenseNumber: pm.get(id(user._id)).licenseNumber, referralCode: pm.get(id(user._id)).referralCode, status: pm.get(id(user._id)).status } : null, transactionCount: tm.get(id(user._id))?.count || 0, activeTransactionCount: tm.get(id(user._id))?.active || 0, needsAttention: !pm.get(id(user._id)) }));
     }
     if (['all', 'vendor', 'vendors'].includes(type)) {
-      const vendors = await Vendor.find({ ...(status ? { portalStatus: status } : {}), ...(rx ? { $or: [{ name: rx }, { companyName: rx }, { legalBusinessName: rx }, { email: rx }, { category: rx }, { rocLicenseNumber: rx }, { _id: { $in: related.vendorIds } }] } : {}) }).sort({ updatedAt: -1 }).limit(250).lean(); const ids = vendors.map(x => x._id); const [members, assignments] = await Promise.all([VendorPortalMembership.aggregate([{ $match: { vendorId: { $in: ids }, status: 'active' } }, { $group: { _id: '$vendorId', count: { $sum: 1 } } }]), Order.aggregate([{ $unwind: '$vendorAssignments' }, { $match: { 'vendorAssignments.vendor': { $in: ids } } }, { $group: { _id: '$vendorAssignments.vendor', count: { $sum: 1 } } }])]); const mm = new Map(members.map(x => [id(x._id), x.count])); const am = new Map(assignments.map(x => [id(x._id), x.count]));
-      result.vendors = vendors.map(item => ({ ...safeVendor(item), memberCount: mm.get(id(item._id)) || 0, assignmentCount: am.get(id(item._id)) || 0, incompleteCompliance: complianceChecklist(item).filter(x => !x.complete).map(x => x.key), needsAttention: item.portalStatus !== 'approved_active' || !mm.get(id(item._id)) }));
+      const vendorUserIds = await User.distinct('_id', { role: 'vendor' }); const allVendorMemberships = await VendorPortalMembership.find().select('userId vendorId status createdAt').lean(); const selfSignupVendorIds = await Vendor.distinct('_id', { onboardingSource: 'self_signup' }); const signedUpVendorIds = [...new Set([...selfSignupVendorIds.map(id), ...allVendorMemberships.map(item => id(item.vendorId))].filter(Boolean))];
+      const vendors = await Vendor.find({ _id: { $in: signedUpVendorIds }, ...(rx ? { $or: [{ name: rx }, { companyName: rx }, { legalBusinessName: rx }, { email: rx }, { category: rx }, { rocLicenseNumber: rx }, { _id: { $in: related.vendorIds } }] } : {}) }).sort({ updatedAt: -1 }).limit(250).lean(); const ids = vendors.map(x => x._id); const [members, assignments, portalUsers] = await Promise.all([VendorPortalMembership.aggregate([{ $match: { vendorId: { $in: ids }, status: 'active' } }, { $group: { _id: '$vendorId', count: { $sum: 1 } } }]), Order.aggregate([{ $unwind: '$vendorAssignments' }, { $match: { 'vendorAssignments.vendor': { $in: ids } } }, { $group: { _id: '$vendorAssignments.vendor', count: { $sum: 1 } } }]), User.find({ _id: { $in: vendorUserIds } }).select('_id firstName lastName email isActive createdAt').lean()]); const mm = new Map(members.map(x => [id(x._id), x.count])); const am = new Map(assignments.map(x => [id(x._id), x.count]));
+      const userMap = new Map(portalUsers.map(user => [id(user._id), user])); const membershipsByVendor = new Map(); allVendorMemberships.forEach(member => { const key = id(member.vendorId); membershipsByVendor.set(key, [...(membershipsByVendor.get(key) || []), member]); });
+      result.vendors = vendors.map(item => { const signup = portalSignupSummary(membershipsByVendor.get(id(item._id)), userMap); return { ...safeVendor(item), ...signup, memberCount: mm.get(id(item._id)) || 0, assignmentCount: am.get(id(item._id)) || 0, incompleteCompliance: complianceChecklist(item).filter(x => !x.complete).map(x => x.key), needsAttention: signup.loginCount === 0 || item.portalStatus !== 'approved_active' || !mm.get(id(item._id)) }; }).filter(item => !status || item.loginStatus === status.replace('login_', ''));
     }
     res.json({ data: result, capabilities: { canManage: MANAGE_ROLES.has(req.user.role) } });
   } catch (error) { next(error); }
@@ -295,6 +336,25 @@ router.patch('/commercial/members/:membershipId', writes, requireManager, async 
 
 router.patch('/commercial/property-members/:membershipId', writes, requireManager, async (req, res, next) => {
   try { if (!validId(req.params.membershipId)) return res.status(404).json({ message: 'Property access not found' }); const member = await CommercialPropertyMembership.findById(req.params.membershipId); if (!member) return res.status(404).json({ message: 'Property access not found' }); const nextStatus = req.body?.status === 'revoked' ? 'revoked' : 'active'; member.status = nextStatus; member.revokedAt = nextStatus === 'revoked' ? new Date() : undefined; await member.save(); await Promise.all([CommercialAuditEvent.create({ organizationId: member.organizationId, propertyId: member.propertyId, actorUserId: req.user.userId, subjectUserId: member.userId, action: 'staff_property_access_updated', summary: `Commercial property access changed to ${nextStatus}.` }), audit(req, { action: 'portal_admin_commercial_property_access_updated', entityType: 'CommercialPropertyMembership', entityId: member._id, metadata: { organizationId: member.organizationId, propertyId: member.propertyId, status: nextStatus } })]); res.json({ member: safeMembership(member) }); } catch (error) { next(error); }
+});
+
+router.get('/account-deliveries', requireManager, async (req, res, next) => {
+  try {
+    const status = clean(req.query.status, 30); const filter = { type: { $in: ['account_activation', 'password_reset', 'account_approved', 'account_security_alert'] }, ...(status ? { status } : {}) };
+    const items = await EmailOutbox.find(filter).select('-payload').sort({ createdAt: -1 }).limit(250).lean();
+    res.json({ data: items.map(item => ({ id: id(item._id), type: item.type, recipients: item.recipients, status: item.status, attempts: item.attempts, nextAttemptAt: item.nextAttemptAt, sentAt: item.sentAt, lastErrorCategory: item.lastErrorCategory, createdAt: item.createdAt })) });
+  } catch (error) { next(error); }
+});
+
+router.post('/account-deliveries/:messageId/retry', writes, requireManager, async (req, res, next) => {
+  try {
+    const message = await EmailOutbox.findOne({ _id: req.params.messageId, type: { $in: ['account_activation', 'password_reset', 'account_approved', 'account_security_alert'] }, status: 'permanently_failed' });
+    if (!message) return res.status(409).json({ message: 'Only a permanently failed account email can be retried' });
+    if (message.accountActionId && !(await AccountAction.exists({ _id: message.accountActionId, status: 'pending', expiresAt: { $gt: new Date() } }))) return res.status(409).json({ message: 'The account link is no longer active. Send a new activation or reset request instead.' });
+    Object.assign(message, { status: 'pending', attempts: 0, nextAttemptAt: new Date(), lockedUntil: undefined, lockedBy: undefined, lastErrorCategory: undefined }); await message.save();
+    await audit(req, { action: 'portal_admin_account_email_retried', entityType: 'EmailOutbox', entityId: message._id, metadata: { type: message.type } });
+    res.json({ message: 'Account email queued for retry' });
+  } catch (error) { next(error); }
 });
 
 module.exports = router;

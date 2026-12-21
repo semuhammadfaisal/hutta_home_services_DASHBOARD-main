@@ -29,7 +29,7 @@
     root.innerHTML = `<div class="portal-accounts-metrics">
       <article><span>Residential clients</span><strong>${t.residential}</strong></article><article><span>Commercial organizations</span><strong>${t.commercial}</strong></article><article><span>Real estate agents</span><strong>${t.agents}</strong></article><article><span>Vendors</span><strong>${t.vendors}</strong></article>
     </div><div class="portal-attention-grid">
-      ${attention('user-clock', a.pendingApprovals, 'Pending user approvals')}${attention('building-circle-exclamation', a.commercialSetupRequests, 'Commercial setup requests')}${attention('shield-halved', a.vendorComplianceWarnings, 'Vendor compliance warnings')}${attention('hourglass-half', a.agentAccessExpiringSoon, 'Agent access expiring soon')}${attention('house-circle-exclamation', a.accountsWithoutProperties, 'Clients without properties')}${attention('user-slash', a.unassignedOrders, 'Unassigned open orders')}
+      ${attention('user-clock', a.pendingApprovals, 'Pending user approvals')}${attention('envelope-circle-check', a.pendingActivations, 'Pending email activations')}${attention('triangle-exclamation', a.failedAccountEmails, 'Failed account emails')}${attention('building-circle-exclamation', a.commercialSetupRequests, 'Commercial setup requests')}${attention('shield-halved', a.vendorComplianceWarnings, 'Vendor compliance warnings')}${attention('hourglass-half', a.agentAccessExpiringSoon, 'Agent access expiring soon')}${attention('house-circle-exclamation', a.accountsWithoutProperties, 'Clients without properties')}${attention('user-slash', a.unassignedOrders, 'Unassigned open orders')}
     </div><section class="portal-account-panel"><h3>Recent portal orders</h3>${table(['Reference', 'Portal', 'Service', 'Workflow', 'Created'], (state.overview.recentPortalOrders || []).map(order => [order.requestReference || order.orderId, label(order.source), order.service, label(order.workflowStatus || order.status), fmtDate(order.createdAt)]))}</section>`;
     const attentionCount = Object.values(a).reduce((sum, value) => sum + Number(value || 0), 0); const badge = $('portalAccountsNavBadge'); if (badge) { badge.textContent = attentionCount; badge.hidden = !attentionCount; }
   }
@@ -60,18 +60,21 @@
 
   function renderDirectory() {
     const items = state.directories?.[state.type] || []; const attentionOnly = $('portalAccountsAttentionFilter')?.value === 'needed'; const filtered = attentionOnly ? items.filter(item => item.needsAttention) : items;
-    if (!filtered.length) { $('portalAccountsList').innerHTML = empty('No matching portal accounts.'); return; }
+    const summary = $('portalAccountsDirectorySummary'); if (summary) summary.innerHTML = `<strong>${filtered.length}</strong> portal signup record${filtered.length === 1 ? '' : 's'} shown <span>Imported records without a signup are excluded.</span>`;
+    if (!filtered.length) { $('portalAccountsList').innerHTML = empty('No signed-up portal accounts match these filters.'); return; }
     $('portalAccountsList').innerHTML = filtered.map(item => {
       const config = cardConfig(state.type, item);
-      return `<button class="portal-account-card" type="button" data-account-id="${esc(item.id)}"><div><span class="portal-account-kicker">${esc(config.kicker)}</span><h3>${esc(config.title)}</h3><p>${esc(config.subtitle)}</p></div>${config.stats.map(stat => `<div class="portal-account-stat"><span>${esc(stat[0])}</span><strong>${esc(stat[1])}</strong></div>`).join('')}<span class="portal-status-pill ${item.needsAttention ? 'attention' : ''}">${esc(item.needsAttention ? 'Attention' : config.status)}</span><i class="fas fa-chevron-right" aria-hidden="true"></i></button>`;
+      const hasLogin = Number(item.loginCount || 0) > 0;
+      return `<button class="portal-account-card" type="button" data-account-id="${esc(item.id)}"><div class="portal-account-identity"><span class="portal-account-kicker">${esc(config.kicker)}</span><h3>${esc(config.title)}</h3><p>${esc(config.subtitle)}</p><small>Signup recorded ${esc(fmtDate(item.signedUpAt || item.createdAt))}</small></div><div class="portal-account-card-stats">${config.stats.map(stat => `<div class="portal-account-stat"><span>${esc(stat[0])}</span><strong>${esc(stat[1])}</strong></div>`).join('')}</div><div class="portal-account-badges"><span class="portal-status-pill signed">${hasLogin ? 'Portal signup' : 'Signup record'}</span><span class="portal-status-pill ${hasLogin && item.loginStatus === 'active' ? 'active' : 'inactive'}">${hasLogin ? `${esc(label(item.loginStatus))} login` : 'Login missing'}</span>${item.needsAttention ? '<span class="portal-status-pill attention">Needs attention</span>' : ''}</div><i class="fas fa-chevron-right" aria-hidden="true"></i></button>`;
     }).join('');
   }
 
   function cardConfig(type, item) {
-    if (type === 'residential') return { kicker: 'Residential client', title: item.name, subtitle: item.email || item.phone || 'No contact', stats: [['Properties', item.propertyCount], ['Members', item.memberCount], ['Orders', item.orderCount]], status: item.status };
-    if (type === 'commercial') return { kicker: item.organizationCode || 'Commercial', title: item.name, subtitle: item.legalName || 'Commercial organization', stats: [['Locations', item.locationCount], ['Members', item.memberCount], ['Orders', item.orderCount]], status: item.status };
-    if (type === 'agents') return { kicker: item.profile?.brokerageName || 'Real estate agent', title: item.profile?.displayName || item.name, subtitle: item.email, stats: [['Transactions', item.transactionCount], ['Active', item.activeTransactionCount], ['Profile', item.profile ? 'Complete' : 'Incomplete']], status: item.profile?.status || (item.isActive ? 'active' : 'inactive') };
-    return { kicker: item.category || 'Vendor', title: item.companyName || item.legalBusinessName || item.name, subtitle: item.email || 'No email', stats: [['Assignments', item.assignmentCount], ['Members', item.memberCount], ['Compliance', item.incompleteCompliance?.length ? `${item.incompleteCompliance.length} needed` : 'Complete']], status: item.portalStatus || (item.isActive ? 'active' : 'inactive') };
+    const loginSummary = item.loginCount > 1 ? `${item.activeLoginCount}/${item.loginCount} active` : (item.loginCount === 1 ? (item.loginStatus === 'active' ? 'Active' : 'Inactive') : 'Missing');
+    if (type === 'residential') return { kicker: 'Residential client', title: item.name, subtitle: item.portalEmail || item.email || item.phone || 'No contact', stats: [['Portal login', loginSummary], ['Properties', item.propertyCount], ['Orders', item.orderCount]] };
+    if (type === 'commercial') return { kicker: item.organizationCode || 'Commercial', title: item.name, subtitle: item.portalEmail || item.legalName || 'Commercial organization', stats: [['Portal logins', loginSummary], ['Locations', item.locationCount], ['Orders', item.orderCount]] };
+    if (type === 'agents') return { kicker: item.profile?.brokerageName || 'Real estate agent', title: item.profile?.displayName || item.name, subtitle: item.portalEmail || item.email, stats: [['Portal login', loginSummary], ['Transactions', item.transactionCount], ['Active deals', item.activeTransactionCount]] };
+    return { kicker: item.category || 'Vendor', title: item.companyName || item.legalBusinessName || item.name, subtitle: item.portalEmail || item.email || 'No email', stats: [['Portal logins', loginSummary], ['Assignments', item.assignmentCount], ['Compliance', item.incompleteCompliance?.length ? `${item.incompleteCompliance.length} needed` : 'Complete']] };
   }
 
   async function openDetail(type, accountId, replace = false) {
@@ -191,7 +194,7 @@
 
   async function load() {
     showSection(); status('Loading portal accounts…');
-    try { const [overview, directories] = await Promise.all([api('/overview'), api('/accounts?type=all')]); state.overview = overview; state.directories = directories.data; state.canManage = overview.capabilities?.canManage === true; state.loaded = true; $('portalAccountsUpdated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`; status(''); if (!location.hash.startsWith('#portal-accounts')) setRoute('overview'); routeFromHash(true); }
+    try { const overview = await api('/overview'); state.overview = overview; state.directories = { residential: [], commercial: [], agents: [], vendors: [] }; state.canManage = overview.capabilities?.canManage === true; state.loaded = true; $('portalAccountsUpdated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`; status(''); if (!location.hash.startsWith('#portal-accounts')) setRoute('overview'); routeFromHash(true); }
     catch (error) { status(error.message || 'Unable to load Portal Accounts.', true); $('portalAccountsOverview').innerHTML = empty('Portal account data could not be loaded. Try again.'); }
   }
 

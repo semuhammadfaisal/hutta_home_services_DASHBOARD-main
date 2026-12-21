@@ -32,7 +32,7 @@ async function approveCommercialUser(userId, body, actorUserId) {
       }
       if (!organization) throw Object.assign(new Error('Choose an active commercial organization or explicitly create one before approval'), { status: 409 });
       if (choice.organizationId || choice.newOrganizationName) await Membership.findOneAndUpdate({ userId, organizationId: organization._id }, { $set: { role: choice.role, propertyAccess: 'all', permissionMode: 'role_default', permissions: {}, status: 'active', startsAt: new Date(), createdBy: actorUserId }, $unset: { endsAt: 1, revokedAt: 1 } }, { upsert: true, new: true, session, runValidators: true });
-      user.role = 'commercial'; user.isActive = true; await user.save({ session });
+      user.role = 'commercial'; user.isActive = true; user.credentialState = 'active'; user.emailVerifiedAt ||= new Date(); await user.save({ session });
       await Audit.create([{ organizationId: organization._id, actorUserId, subjectUserId: user._id, action: 'commercial_user_approved', summary: 'Staff approved commercial account access.', metadata: { membershipRole: choice.role, explicitlyLinked: Boolean(choice.organizationId || choice.newOrganizationName) } }], { session });
     });
     return user;

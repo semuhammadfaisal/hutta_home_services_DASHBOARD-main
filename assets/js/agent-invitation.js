@@ -8,7 +8,7 @@
   function terminal(title, message) { element.terminalTitle.textContent = title; element.terminalMessage.textContent = message; show('terminalState'); }
   function setBusy(button, busy, label) { if (busy) button.dataset.label = button.textContent; button.disabled = busy; button.textContent = busy ? label : (button.dataset.label || button.textContent); }
   function setAuthMode(next) {
-    createMode = next; element.signInTab.setAttribute('aria-selected', String(!next)); element.createTab.setAttribute('aria-selected', String(next)); element.nameField.hidden = !next; element.accountName.required = next; element.accountPassword.autocomplete = next ? 'new-password' : 'current-password'; element.authSubmit.textContent = next ? 'Create my homeowner account' : 'Sign in securely'; element.authError.hidden = true;
+    createMode = next; element.signInTab.setAttribute('aria-selected', String(!next)); element.createTab.setAttribute('aria-selected', String(next)); element.nameField.hidden = !next; element.accountName.required = next; element.accountPassword.autocomplete = next ? 'new-password' : 'current-password'; element.accountPassword.minLength = next ? 12 : 8; element.authSubmit.textContent = next ? 'Create my homeowner account' : 'Sign in securely'; element.authError.hidden = true;
   }
   async function silentSession() {
     const response = await fetch('/api/auth/session', { credentials: 'include', headers: { Accept: 'application/json' } });

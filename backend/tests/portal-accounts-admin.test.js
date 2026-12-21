@@ -30,6 +30,24 @@ test('directories and profiles aggregate canonical portal domain records', () =>
   assert.match(route, /commercialContext\.purchaseOrderNumber/);
 });
 
+test('directories contain only domain records linked to real portal signups', () => {
+  const route = read('backend/routes/portalAdmin.js');
+  const page = read('pages/admin-dashboard.html');
+  const script = read('assets/js/portal-accounts-admin.js');
+  assert.match(route, /User\.distinct\('_id', \{ role: 'residential' \}\)/);
+  assert.match(route, /PropertyMembership\.find\(\{ userId: \{ \$in: residentialUserIds \}/);
+  assert.match(route, /CommercialMembership\.find\(\{ userId: \{ \$in: commercialUserIds \}/);
+  assert.match(route, /VendorPortalMembership\.find\(\)\.select\('userId vendorId status createdAt'\)/);
+  assert.match(route, /_id: \{ \$in: signedUpOrganizationIds \}/);
+  assert.match(route, /_id: \{ \$in: signedUpVendorIds \}/);
+  assert.match(route, /portalSignupSummary/);
+  assert.match(page, /Internal records without a completed portal signup are excluded/);
+  assert.match(script, /Imported records without a signup are excluded/);
+  assert.match(route, /onboardingSource: 'self_signup'/);
+  assert.match(script, /Login missing/);
+  assert.doesNotMatch(script, /api\('\/accounts\?type=all'\)/);
+});
+
 test('account representatives are read-only while managers can use relationship-safe actions', () => {
   const route = read('backend/routes/portalAdmin.js');
   assert.match(route, /MANAGE_ROLES = new Set\(\['admin', 'manager'\]\)/);

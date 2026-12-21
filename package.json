@@ -29,6 +29,8 @@
     "migrate:agent-portal:apply": "node backend/migrate-agent-portal.js --apply",
     "seed:residential-demo": "node backend/seed-residential-demo.js",
     "seed:residential-demo:apply": "node backend/seed-residential-demo.js --apply",
+    "migrate:account-access": "node backend/migrate-account-access-system.js",
+    "migrate:account-access:apply": "node backend/migrate-account-access-system.js --apply",
     "postinstall": "cd backend && npm install"
   },
   "dependencies": {

@@ -431,6 +431,7 @@
   }
 
   function renderPropertySwitcher() {
+    elements.propertySwitcherControl.hidden = state.properties.length < 2;
     if (!state.properties.length) {
       elements.propertySwitcher.innerHTML = '<option value="">No properties connected</option>';
       elements.propertySwitcher.disabled = true;
@@ -485,6 +486,11 @@
   }
 
   function renderActionCenter() {
+    if (!state.properties.length) {
+      elements.homeActionCount.textContent = '1';
+      elements.homeActionList.innerHTML = `<article class="home-action-item"><span class="home-action-icon"><svg aria-hidden="true"><use href="#icon-building"/></svg></span><div><small>Get started</small><strong>Add your home to get started</strong><span>Connect a property before requesting service, managing billing, or using Autopilot.</span></div><button class="button button--dark" type="button" data-add-first-property>Add property</button></article>`;
+      return;
+    }
     const actions = [];
     actionEstimates().forEach(estimate => actions.push({
       priority: 1, icon: 'icon-file', eyebrow: 'Estimate ready', title: estimate.job?.service || 'Service estimate',
@@ -968,7 +974,9 @@
 
   async function loadBilling() {
     if (!state.currentPropertyId) {
-      elements.paymentMethodList.innerHTML = emptyMarkup('icon-file', 'No property selected', 'Select a property to manage billing.');
+      elements.addCardButton.disabled = true;
+      elements.manageCardsButton.disabled = true;
+      elements.paymentMethodList.innerHTML = emptyMarkup('icon-file', 'Add your home to manage payments', 'Payment methods become available after a property is connected.');
       return;
     }
     elements.paymentMethodList.innerHTML = emptyMarkup('icon-clock', 'Loading payment methods', 'Connecting securely to the payment provider.', true);
@@ -1002,6 +1010,10 @@
 
   function renderHome() {
     const property = currentProperty();
+    const hasProperty = Boolean(property);
+    elements.openRequestButton.hidden = !hasProperty;
+    elements.openEmergencyButton.hidden = !hasProperty;
+    elements.autopilotScorePanel.hidden = !hasProperty || !state.homeInsights.autopilot?.enabled;
     elements.welcomeAddress.textContent = property ? `Here’s what’s happening at ${address(property)}.` : 'Connect a property to begin managing your home.';
     renderEstimates();
     renderMetrics();
@@ -1552,6 +1564,8 @@
       }
       const routeButton = event.target.closest('[data-route-button]');
       if (routeButton) { closeDialog(elements.jobDialog); closeDialog(elements.invoiceDialog); window.location.hash = routeButton.dataset.routeButton; }
+      const addFirstPropertyButton = event.target.closest('[data-add-first-property]');
+      if (addFirstPropertyButton) byId('addPropertyButton').click();
       const detailButton = event.target.closest('[data-property-detail]');
       if (detailButton) showPropertyDetail(detailButton.dataset.propertyDetail);
       const propertyRouteButton = event.target.closest('[data-property-route]');
@@ -1605,14 +1619,14 @@
       main: byId('portalMain'), loading: byId('portalLoading'), error: byId('portalError'), unauthorized: byId('portalUnauthorized'),
       errorMessage: byId('portalErrorMessage'), retry: byId('retryButton'), offlineBanner: byId('offlineBanner'),
       sidebar: byId('portalSidebar'), navScrim: byId('navScrim'), openNav: byId('openNavButton'), closeNav: byId('closeNavButton'),
-      propertySwitcher: byId('propertySwitcher'), headerRouteTitle: byId('residentialRouteTitle'), welcomeName: byId('welcomeName'), welcomeAddress: byId('welcomeAddress'),
+      propertySwitcher: byId('propertySwitcher'), propertySwitcherControl: byId('propertySwitcherControl'), headerRouteTitle: byId('residentialRouteTitle'), welcomeName: byId('welcomeName'), welcomeAddress: byId('welcomeAddress'),
       sidebarName: byId('sidebarName'), sidebarEmail: byId('sidebarEmail'), sidebarAvatar: byId('sidebarAvatar'),
       accountButton: byId('accountButton'), accountMenu: byId('accountMenu'), logout: byId('logoutButton'),
       estimateCount: byId('estimateCount'), estimateList: byId('estimateList'), activeJobCount: byId('activeJobCount'),
       activeJobCaption: byId('activeJobCaption'), homeAmountDue: byId('homeAmountDue'), homeAmountDueCaption: byId('homeAmountDueCaption'),
       homeMaintenanceDue: byId('homeMaintenanceDue'), homeMaintenanceCaption: byId('homeMaintenanceCaption'), propertyCount: byId('propertyCount'),
       homeActionCount: byId('homeActionCount'), homeActionList: byId('homeActionList'), homeProgressContent: byId('homeProgressContent'), homeVisitContent: byId('homeVisitContent'),
-      homeReadinessBadge: byId('homeReadinessBadge'), homeReadinessContent: byId('homeReadinessContent'), homeMaintenanceList: byId('homeMaintenanceList'),
+      homeReadinessBadge: byId('homeReadinessBadge'), homeReadinessContent: byId('homeReadinessContent'), homeMaintenanceList: byId('homeMaintenanceList'), autopilotScorePanel: byId('autopilotScorePanel'),
       homeCompletionPanel: byId('homeCompletionPanel'), homeCompletionContent: byId('homeCompletionContent'), activeJobsList: byId('activeJobsList'), activityList: byId('activityList'),
       bookAgainList: byId('bookAgainList'), propertyList: byId('propertyList'), propertyDetail: byId('propertyDetail'),
       propertyDetailTitle: byId('propertyDetailTitle'), propertyDetailAddress: byId('propertyDetailAddress'), propertyDetailStatus: byId('propertyDetailStatus'),

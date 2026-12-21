@@ -25,7 +25,9 @@ test('server controls staff and residential page access independently', () => {
 test('login redirects only to the server-provided role destination', () => {
   const login = read('assets/js/login-script.js');
   const api = read('assets/js/api-service.js');
-  assert.match(api, /JSON\.stringify\(\{ email, password, returnTo \}\)/);
+  assert.match(api, /JSON\.stringify\(\{ email, password, returnTo, requestedPortal \}\)/);
+  assert.match(login, /APIService\.login\(email, password, params\.get\('returnTo'\) \|\| selectedPortal\.destination, requestedPortal\)/);
+  assert.match(login, /PORTAL_MISMATCH/);
   assert.match(login, /response\.destination/);
   assert.doesNotMatch(login, /safeReturnTo/);
   assert.doesNotMatch(login, /window\.location\.href\s*=\s*returnTo/);

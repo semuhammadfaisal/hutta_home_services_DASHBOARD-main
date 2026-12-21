@@ -166,7 +166,7 @@ test('generic email templates use SMPLFix presentation without changing delivery
   assert.doesNotMatch(emailSource, /Your Hutta service quote|Thank you for contacting Hutta Home Services|Hutta Home Services team/);
   for (const sender of [
     'sendPasswordResetEmail',
-    'sendWelcomeEmail'
+    'sendAccountActionEmail'
   ]) {
     assert.match(emailSource, new RegExp(`${sender}[\\s\\S]*emailShell\\(`));
   }

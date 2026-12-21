@@ -1,4 +1,4 @@
-.invoice-list, .performance-summary, .vendor-reminders { display: grid; gap: 10px; }
+.invoice-list, .performance-summary, .vendor-reminders { display: grid; gap: 12px; min-width: 0; }
 .invoice-card, .metric-card, .vendor-reminder { padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: #fafaf8; }
 .invoice-card header { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
 .invoice-card h3, .metric-card h3 { margin: 2px 0; }
@@ -11,6 +11,11 @@
 .metric-value { font-size: 28px; font-weight: 800; }
 .metric-card progress { width: 100%; accent-color: var(--green); }
 .metric-context { color: #68716d; line-height: 1.5; }
+.performance-summary .metric-card { display: grid; gap: 8px; min-width: 0; }
+.performance-summary .metric-card > * { margin: 0; overflow-wrap: anywhere; }
+.performance-summary .metric-value { line-height: 1.1; }
+.vendor-reminder { display: grid; gap: 5px; min-width: 0; }
+.vendor-reminder small { line-height: 1.45; overflow-wrap: anywhere; }
 .invoice-lines { display: grid; gap: 8px; }
 .invoice-line { display: grid; grid-template-columns: minmax(160px,2fr) repeat(3,minmax(80px,1fr)) auto; gap: 8px; align-items: end; }
 .invoice-line button { min-height: 42px; }

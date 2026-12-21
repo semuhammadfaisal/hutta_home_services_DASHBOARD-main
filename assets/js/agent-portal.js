@@ -502,7 +502,7 @@
     event.preventDefault(); element.passwordFormError.hidden = true;
     const currentPassword = element.currentPassword.value; const newPassword = element.newPassword.value; const confirmation = element.confirmPassword.value;
     if (newPassword !== confirmation) { element.passwordFormError.textContent = 'New passwords do not match.'; element.passwordFormError.hidden = false; return; }
-    if (newPassword.length < 8) { element.passwordFormError.textContent = 'Use at least 8 characters for the new password.'; element.passwordFormError.hidden = false; return; }
+    if (newPassword.length < 12) { element.passwordFormError.textContent = 'Use a unique passphrase of at least 12 characters.'; element.passwordFormError.hidden = false; return; }
     setBusy(element.passwordSaveButton, true, 'Updating…');
     try { await window.APIService.changePassword(currentPassword, newPassword); element.agentPasswordForm.reset(); showToast('Password changed. Sign in again with your new password.'); window.setTimeout(() => window.location.replace('/pages/login.html'), 800); }
     catch (error) { element.passwordFormError.textContent = error?.message || 'Could not change your password.'; element.passwordFormError.hidden = false; setBusy(element.passwordSaveButton, false); }

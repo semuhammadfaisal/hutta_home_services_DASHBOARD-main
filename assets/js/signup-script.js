@@ -1,7 +1,7 @@
 // Signup System Manager
 class SignupManager {
     constructor() {
-        this.portalNames = { crm: 'Internal / CRM', residential: 'Residential Client Portal', real_estate_agent: 'Real Estate Agent Portal', commercial: 'Commercial Client Portal', vendor: 'Vendor Portal' };
+        this.portalNames = { residential: 'Residential Client Portal', real_estate_agent: 'Real Estate Agent Portal', commercial: 'Commercial Client Portal', vendor: 'Vendor Portal' };
         this.initializeEventListeners();
         const portal = new URLSearchParams(window.location.search).get('portal');
         if (this.portalNames[portal]) document.getElementById('signupPortal').value = portal;
@@ -10,10 +10,6 @@ class SignupManager {
 
     updatePortal() {
         const portal = document.getElementById('signupPortal').value;
-        const crm = portal === 'crm';
-        document.getElementById('crmRoleGroup').hidden = !crm;
-        document.getElementById('requestedRole').required = crm;
-        document.getElementById('requestedRole').disabled = !crm;
         const vendorFields = document.getElementById('vendorSignupFields');
         vendorFields.hidden = portal !== 'vendor';
         vendorFields.disabled = portal !== 'vendor';
@@ -32,25 +28,10 @@ class SignupManager {
 
     initializeEventListeners() {
         const signupForm = document.getElementById('signupForm');
-        const togglePassword = document.getElementById('togglePassword');
-        const toggleConfirmPassword = document.getElementById('toggleConfirmPassword');
-        const passwordInput = document.getElementById('password');
-        const confirmPasswordInput = document.getElementById('confirmPassword');
-
         signupForm.addEventListener('submit', (e) => this.handleSignup(e));
         document.getElementById('signupPortal').addEventListener('change', () => this.updatePortal());
         document.getElementById('vendorLicensedTrade').addEventListener('change', () => this.updateRocRequirement());
 
-        togglePassword.addEventListener('click', () => {
-            this.togglePasswordVisibility(passwordInput, togglePassword);
-        });
-
-        toggleConfirmPassword.addEventListener('click', () => {
-            this.togglePasswordVisibility(confirmPasswordInput, toggleConfirmPassword);
-        });
-
-        passwordInput.addEventListener('input', () => this.validatePassword());
-        confirmPasswordInput.addEventListener('input', () => this.validatePasswordMatch());
     }
 
     togglePasswordVisibility(input, button) {
@@ -76,8 +57,6 @@ class SignupManager {
     }
 
     validatePasswordMatch() {
-        const password = document.getElementById('password').value;
-        const confirmPassword = document.getElementById('confirmPassword').value;
         
         if (confirmPassword.length > 0 && password !== confirmPassword) {
             return false;
@@ -93,22 +72,12 @@ class SignupManager {
         const email = document.getElementById('email').value.trim();
         const password = document.getElementById('password').value;
         const confirmPassword = document.getElementById('confirmPassword').value;
-        const requestedRole = requestedPortal === 'crm' ? document.getElementById('requestedRole').value : requestedPortal;
+        const requestedRole = requestedPortal;
         const agreeTerms = document.getElementById('agreeTerms').checked;
         
         // Validation
-        if (!fullName || !email || !password || !confirmPassword || !requestedRole) {
+        if (!fullName || !email || !requestedRole) {
             this.showError('Please fill in all fields');
-            return;
-        }
-
-        if (password.length < 8) {
-            this.showError('Password must be at least 8 characters long');
-            return;
-        }
-
-        if (password !== confirmPassword) {
-            this.showError('Passwords do not match');
             return;
         }
 
@@ -127,21 +96,19 @@ class SignupManager {
                 const data = new FormData(form);
                 const response = await window.APIService.signupVendor({
                     companyName: data.get('companyName'), legalBusinessName: data.get('legalBusinessName'),
-                    contactName: fullName, phone: data.get('phone'), email, password,
+                    contactName: fullName, phone: data.get('phone'), email,
                     entityType: data.get('entityType'), businessAddress: data.get('businessAddress'),
                     tradeClassifications: String(data.get('trades') || '').split(',').map(value => value.trim()).filter(Boolean),
                     licensedTrade: document.getElementById('vendorLicensedTrade').checked,
                     rocLicenseNumber: data.get('rocLicenseNumber'), rocClassification: data.get('rocClassification'),
                     serviceArea: { basePostalCode: data.get('basePostalCode'), radiusMiles: Number(data.get('radiusMiles')) }
                 });
-                window.APIService.setSession(response);
-                window.location.replace('/pages/vendor-portal.html');
+                this.showRoleConfirmation(requestedRole);
                 return;
             }
             const response = await window.APIService.signup({
                 name: fullName,
                 email: email,
-                password: password,
                 requestedRole: requestedRole,
                 requestedPortal
             });
@@ -168,19 +135,19 @@ class SignupManager {
         formCard.innerHTML = `
             <div class="signup-success">
                 <div class="signup-success__icon"><i class="fas fa-check" aria-hidden="true"></i></div>
-                <h1 class="card-title">Account created</h1>
-                <p class="card-subtitle">Your registration was submitted.</p>
+                <h1 class="card-title">Check your email</h1>
+                <p class="card-subtitle">If this address can be used, a private activation link is on its way.</p>
 
                 <div class="signup-success__panel">
                     <h2><i class="fas fa-circle-info"></i> What happens next?</h2>
                     <p>You requested: <strong>${roleNames[requestedRole]}</strong></p>
-                    <p>An administrator will review your account and assign the appropriate access.</p>
-                    <p>You will receive an email when your account is approved.</p>
+                    <p>Open the link to verify your email and create a secure password.</p>
+                    <p>Existing Residential customer profiles can activate immediately. New access requests continue to staff review.</p>
                 </div>
 
                 <div class="signup-success__notice">
                     <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
-                    <strong> Approval required:</strong> You cannot sign in until an administrator approves your account.
+                    <strong> Security:</strong> The activation link is single-use and expires after 24 hours.
                 </div>
 
                 <a href="login.html" class="submit-btn">

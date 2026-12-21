@@ -28,7 +28,7 @@ function collectKeys(value, keys = []) {
 }
 
 test('residential users and first-class property relationships validate', () => {
-  const user = new User({ email: 'owner@example.com', password: 'password123', firstName: 'Home', lastName: 'Owner', role: 'residential' });
+  const user = new User({ email: 'owner@example.com', password: 'correct horse battery staple', firstName: 'Home', lastName: 'Owner', role: 'residential' });
   assert.equal(user.validateSync(), undefined);
 
   const customerId = objectId();

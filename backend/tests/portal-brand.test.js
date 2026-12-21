@@ -10,8 +10,14 @@ test('all external portals and onboarding pages load shared branding last', () =
     const brandIndex = links.findIndex(link => /portal-brand.css\?v=20260916-unified-brand/.test(link));
     assert.notEqual(brandIndex, -1);
     if (name.endsWith('-portal')) {
-      assert.match(links.at(-1), /portal-crm-shell.css\?v=20260921-crm-shell/);
-      assert.ok(brandIndex < links.length - 1, 'shared CRM shell must load after portal branding');
+      const shellIndex = links.findIndex(link => /portal-crm-shell.css\?v=20260921-crm-shell/.test(link));
+      assert.notEqual(shellIndex, -1);
+      assert.ok(brandIndex < shellIndex, 'shared CRM shell must load after portal branding');
+      if (name === 'vendor-portal') {
+        for (const link of links.slice(shellIndex + 1)) assert.match(link, /vendor-portal-redesign.css\?v=20261210-ui-polish/);
+      } else {
+        assert.equal(shellIndex, links.length - 1);
+      }
     } else {
       assert.equal(brandIndex, links.length - 1);
     }

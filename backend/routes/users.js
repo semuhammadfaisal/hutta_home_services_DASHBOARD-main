@@ -3,11 +3,13 @@ const router = express.Router();
 const User = require('../models/User');
 const authenticateToken = require('../middleware/auth');
 const checkRole = require('../middleware/rbac');
-const { getEmailDeliveryStatus, sendWelcomeEmail, sendAgentApprovalEmail, sendCommercialApprovalEmail } = require('../utils/emailService');
+const { deliverEmail, getEmailDeliveryStatus, sendAgentApprovalEmail, sendCommercialApprovalEmail } = require('../utils/emailService');
 const { revokeUserSessions } = require('../utils/authSessions');
 const { ensureAgentProfile } = require('../utils/agentProfileProvisioning');
 const { approveCommercialUser, parseOrganizationChoice } = require('../utils/commercialUserApproval');
 const CommercialOrganization = require('../models/CommercialOrganization');
+const EmailOutbox = require('../models/EmailOutbox');
+const { requestSignupAction } = require('../utils/accountActions');
 router.get('/commercial-organizations', authenticateToken, checkRole(['admin']), async (_req, res, next) => {
   try { res.json({ data: await CommercialOrganization.find({ status: 'active' }).select('_id name').sort({ name: 1 }).lean() }); }
   catch (error) { next(error); }
@@ -23,7 +25,7 @@ router.get('/', authenticateToken, checkRole(['admin']), async (req, res) => {
     const [total, users] = await Promise.all([
       User.countDocuments(),
       User.find()
-        .select('-password -resetPasswordToken -resetPasswordExpiry')
+        .select('-password')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
@@ -42,14 +44,14 @@ router.get('/', authenticateToken, checkRole(['admin']), async (req, res) => {
 // Create new user (admin only)
 router.post('/', authenticateToken, checkRole(['admin']), async (req, res) => {
   try {
-    const { email, password, firstName, lastName, role } = req.body;
+    const { email, firstName, lastName, role } = req.body;
     if (role === 'commercial') {
       const choice = parseOrganizationChoice(req.body);
       if (!choice.organizationId && !choice.newOrganizationName) return res.status(400).json({ message: 'Choose a commercial organization before creating this account' });
     }
     
     // Validate required fields
-    if (!email || !password || !firstName || !lastName || !role) {
+    if (!email || !firstName || !lastName || !role) {
       return res.status(400).json({ message: 'All fields are required' });
     }
     
@@ -67,29 +69,19 @@ router.post('/', authenticateToken, checkRole(['admin']), async (req, res) => {
     // Create new user
     const user = new User({
       email,
-      password,
       firstName,
       lastName,
       role,
-      isActive: role !== 'commercial'
+      isActive: false,
+      credentialState: 'invited'
     });
     
     await user.save();
-    if (role === 'commercial') await approveCommercialUser(user._id, req.body, req.user.userId);
-    if (user.role === 'real_estate_agent') await ensureAgentProfile(user._id);
-    
-    // Send welcome email with credentials (non-blocking)
-    (role === 'real_estate_agent' ? sendAgentApprovalEmail(email, firstName) : sendWelcomeEmail(email, password, firstName))
-      .then(() => {
-        console.log('Welcome email sent successfully to:', email);
-      })
-      .catch(emailError => {
-        console.error('Failed to send welcome email:', emailError);
-      });
+    await requestSignupAction({ name: `${firstName} ${lastName}`.trim(), email, requestedPortal: ['admin', 'manager', 'account_rep'].includes(role) ? 'crm' : role, requestData: { staffInvited: true }, req });
     
     // Return immediately without waiting for email
     res.status(201).json({
-      message: 'User created successfully',
+      message: 'User invited successfully. A secure activation email has been queued.',
       user: {
         id: user._id,
         email: user.email,
@@ -129,7 +121,7 @@ router.patch('/:id/role', authenticateToken, checkRole(['admin']), async (req, r
     
     const user = await User.findByIdAndUpdate(
       req.params.id,
-      { role, isActive: true },
+      { role, isActive: true, credentialState: 'active', emailVerifiedAt: new Date() },
       { new: true }
     ).select('-password');
     
@@ -158,6 +150,18 @@ router.patch('/:id/role', authenticateToken, checkRole(['admin']), async (req, r
   } catch (error) {
     res.status(500).json({ message: error.message });
   }
+});
+
+router.patch('/:id/mfa/reset', authenticateToken, checkRole(['admin']), async (req, res) => {
+  try {
+    const user = await User.findOne({ _id: req.params.id, role: { $in: ['admin', 'manager', 'account_rep'] } });
+    if (!user) return res.status(404).json({ message: 'Staff account not found' });
+    user.mfa = { enabled: false, resetAt: new Date() };
+    await user.save();
+    await revokeUserSessions(user._id);
+    await EmailOutbox.create({ type: 'account_security_alert', dedupeKey: `mfa-reset:${user._id}:${Date.now()}`, recipients: [user.email], payload: { subject: 'Your SMPLfix MFA was reset', heading: 'Multi-factor authentication reset', message: 'An administrator reset MFA for your CRM account. You will enroll a new authenticator at your next sign-in.', pagePath: '/pages/login.html', actionPath: '', actionLabel: 'Sign in securely' } });
+    res.json({ message: 'MFA reset. Existing sessions were revoked.' });
+  } catch (error) { res.status(500).json({ message: error.message }); }
 });
 
 router.patch('/:id/status', authenticateToken, checkRole(['admin']), async (req, res) => {
@@ -223,11 +227,7 @@ router.get('/test-email', authenticateToken, checkRole(['admin']), async (req, r
     }
     
     // Send test email
-    await sendWelcomeEmail(
-      req.user.email || 'test@example.com',
-      'TestPassword123',
-      'Test'
-    );
+    await deliverEmail({ to: req.user.email || 'test@example.com', subject: 'SMPLfix email delivery test', text: 'Email delivery is configured correctly.', html: '<p>Email delivery is configured correctly.</p>' });
     
     res.json({ 
       message: 'Test email sent successfully',

@@ -113,7 +113,7 @@
         </div>
 
         <div class="portal-header-tools">
-          <div class="property-control">
+          <div class="property-control" id="propertySwitcherControl">
             <label for="propertySwitcher">Viewing property</label>
             <select id="propertySwitcher" aria-describedby="propertySwitcherHint" disabled>
               <option>Loading properties…</option>
@@ -183,7 +183,7 @@
           </div>
 
           <div class="home-grid home-grid--overview">
-            <article class="panel health-panel" aria-labelledby="healthTitle">
+            <article class="panel health-panel" id="autopilotScorePanel" aria-labelledby="healthTitle" hidden>
               <div class="panel-heading">
                 <div><h2 id="healthTitle">Autopilot score</h2></div>
                 <span class="status-pill status-pill--preview">Preview</span>
@@ -304,7 +304,7 @@
           <article class="panel billing-panel">
             <div class="panel-heading panel-heading--border"><div><h2>Cards on file</h2></div><span class="secure-label">Tokenized by Stripe</span></div>
             <div id="paymentMethodList" class="payment-method-list" aria-live="polite"></div>
-            <div class="billing-actions"><button class="button button--dark" id="addCardButton" type="button">Add or replace a card</button><button class="button" id="manageCardsButton" type="button">Manage with Stripe</button></div>
+            <div class="billing-actions"><button class="button button--dark" id="addCardButton" type="button" disabled>Add or replace a card</button><button class="button" id="manageCardsButton" type="button" disabled>Manage with Stripe</button></div>
             <p class="billing-disclosure">SMPLfix never receives or stores your full card number, security code, or raw card details.</p>
           </article>
         </section>
@@ -317,10 +317,10 @@
             <form id="autopilotForm" class="panel autopilot-plan-card">
               <header class="autopilot-card-header"><span class="autopilot-card-icon"><svg aria-hidden="true"><use href="#icon-spark"/></svg></span><div><span class="autopilot-card-kicker">Your recurring requests</span><h2>Choose services</h2><p>Select the work you want SMPLfix to arrange and how often you need it.</p></div><label class="autopilot-master-switch"><input id="autopilotEnabled" type="checkbox"><span aria-hidden="true"></span><strong>Requests active</strong></label></header>
               <div class="autopilot-plan-body"><fieldset class="autopilot-property-picker"><legend>Properties for this request</legend><p>Select every property where you want the chosen services performed.</p><div id="autopilotPropertyOptions" class="autopilot-property-options"></div></fieldset><div class="autopilot-section-label"><span>Recurring services</span><small>Select at least one service to send requests to SMPLfix</small></div><div id="autopilotServices" class="autopilot-service-list" aria-live="polite"></div>
-                <label class="autopilot-request-note"><span>Message or instructions for SMPLfix <small>Optional</small></span><textarea id="autopilotRequestNote" maxlength="2000" rows="4" placeholder="Share access instructions, preferred timing, equipment details, or anything our team should know."></textarea><small>Your note is shown to the CRM team with this service request.</small></label>
+                <label class="autopilot-request-note"><span>Message or instructions for SMPLfix <small>Optional</small></span><textarea id="autopilotRequestNote" maxlength="2000" rows="4" placeholder="Share access instructions, preferred timing, equipment details, or anything our team should know."></textarea><small>Your note is shared with the service team handling this request.</small></label>
                 <fieldset class="autopilot-consent-card"><legend><span><svg aria-hidden="true"><use href="#icon-check"/></svg></span><div><strong>Optional auto-approval</strong><small>Control whether eligible maintenance estimates can proceed automatically.</small></div></legend><label class="autopilot-approval-switch"><span><strong>Automatically approve eligible services</strong><small>You set the maximum amount allowed for each service.</small></span><input id="autoApprovalEnabled" type="checkbox"></label><div class="autopilot-consent-fields"><label class="field"><span>Per-service limit</span><span class="autopilot-money-input"><span>$</span><input id="autoApprovalThreshold" type="number" min="0" max="10000" step="1" inputmode="decimal" placeholder="0"></span></label><label class="field"><span>Type your full name to consent</span><input id="autopilotTypedName" maxlength="160" autocomplete="name" placeholder="Your full legal name"></label></div><label class="autopilot-consent-check"><input id="autopilotConsent" type="checkbox"><span id="autopilotConsentText">I authorize this setting.</span></label></fieldset><div class="form-error" id="autopilotError" role="alert" hidden></div>
               </div>
-              <footer class="autopilot-form-footer"><span><svg aria-hidden="true"><use href="#icon-check"/></svg> Your service choices are sent to the SMPLfix CRM.</span><button class="button button--dark" type="submit"><svg aria-hidden="true"><use href="#icon-check"/></svg> Save service requests</button></footer>
+              <footer class="autopilot-form-footer"><span><svg aria-hidden="true"><use href="#icon-check"/></svg> Your service choices are saved securely with SMPLfix.</span><button class="button button--dark" type="submit"><svg aria-hidden="true"><use href="#icon-check"/></svg> Save service requests</button></footer>
             </form>
             <div class="autopilot-side-stack">
               <article class="panel autopilot-side-card"><header><span><svg aria-hidden="true"><use href="#icon-spark"/></svg></span><div><small>Arizona home care</small><h2>Seasonal recommendations</h2><p>Timely suggestions based on local conditions.</p></div></header><div id="seasonalRecommendations" class="autopilot-recommendations"></div></article>
@@ -399,10 +399,10 @@
 
         <section id="notificationsView" class="portal-view" data-view="notifications" aria-labelledby="notificationsTitle" hidden><div class="section-heading"><div><h1 id="notificationsTitle">Notifications</h1><p>Only useful service, scheduling, payment, and seasonal alerts.</p></div></div><div id="notificationList" class="transaction-list" aria-live="polite"></div></section>
 
-        <section id="referralsView" class="portal-view" data-view="referrals" aria-labelledby="referralsTitle" hidden><div class="section-heading"><div><h1 id="referralsTitle">Referrals & rewards</h1><p>Invite people you trust and follow reward progress.</p></div></div><article class="panel referral-hero"><div><small>Your referral link</small><strong id="referralUrl">Loading…</strong></div><button id="copyReferralButton" class="button button--dark" type="button">Copy link</button></article><div id="referralSummary" class="metric-grid"></div><article class="panel feature-panel"><h2>Referral history</h2><div id="referralHistory" class="record-list"></div></article></section>
+        <section id="referralsView" class="portal-view" data-view="referrals" aria-labelledby="referralsTitle" hidden><div class="section-heading"><div><h1 id="referralsTitle">Referrals & rewards</h1><p>Homeowners can invite people they trust and follow reward progress.</p></div></div><article class="panel referral-hero"><div><small>Your referral link</small><strong id="referralUrl">Loading…</strong></div><button id="copyReferralButton" class="button button--dark" type="button" disabled>Copy link</button></article><div id="referralSummary" class="metric-grid"></div><article class="panel feature-panel"><h2>Referral history</h2><div id="referralHistory" class="record-list"></div></article></section>
 
         <section id="accountView" class="portal-view account-view" data-view="account" aria-labelledby="accountTitle" hidden>
-          <div class="section-heading account-page-heading"><div><h1 id="accountTitle">Account settings</h1><p>Keep your contact details current and choose how SMPLfix keeps you informed.</p></div><span class="account-sync-pill"><svg aria-hidden="true"><use href="#icon-check"/></svg> Synced with CRM</span></div>
+          <div class="section-heading account-page-heading"><div><h1 id="accountTitle">Account settings</h1><p>Keep your contact details current and choose how SMPLfix keeps you informed.</p></div><span class="account-sync-pill"><svg aria-hidden="true"><use href="#icon-check"/></svg> Profile up to date</span></div>
           <form id="accountForm" class="panel settings-form account-profile-card">
             <div class="account-card-header"><div><span class="account-card-kicker">Customer profile</span><h2>Profile information</h2><p>Your updates are shared securely with the SMPLfix service team.</p></div><div class="profile-completion" id="profileCompletionBadge" aria-live="polite"><strong>0%</strong><span>complete</span></div></div>
             <div class="account-form-section">
@@ -427,7 +427,7 @@
             </div>
             <div id="accountFormError" class="form-error account-form-error" role="alert" hidden></div>
             <fieldset class="account-preferences"><legend>Notification preferences</legend><p>Choose which updates you want to receive. You can change these at any time.</p><div id="notificationPreferences" class="preference-grid"></div></fieldset>
-            <div class="account-form-actions"><span><svg aria-hidden="true"><use href="#icon-check"/></svg> Changes update your portal and CRM customer record.</span><button class="button button--dark" type="submit">Save profile and settings</button></div>
+            <div class="account-form-actions"><span><svg aria-hidden="true"><use href="#icon-check"/></svg> Changes update your customer profile securely.</span><button class="button button--dark" type="submit">Save profile and settings</button></div>
           </form>
           <section class="panel feature-panel account-access-card"><div class="panel-heading"><div><span class="account-card-kicker">Permissions</span><h2>Real estate agent access</h2><p>Review property-specific access granted for an active transaction.</p></div></div><div id="agentAccessList" class="transaction-list" aria-live="polite"></div><p class="account-access-note">Agents can view only the property information you authorize. They cannot approve estimates or manage payments.</p></section>
         </section>

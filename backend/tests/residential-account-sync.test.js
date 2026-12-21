@@ -48,7 +48,7 @@ test('account response is sourced from the same CRM primary contact record', () 
   assert.equal(account.preferredName, 'Ada');
 });
 
-test('account UI groups profile fields, completion, preferences, and CRM sync responsively', () => {
+test('account UI groups profile fields and preferences without internal-system wording', () => {
   const root = path.resolve(__dirname, '../..');
   const html = fs.readFileSync(path.join(root, 'pages/residential-portal.html'), 'utf8');
   const css = fs.readFileSync(path.join(root, 'assets/css/residential-portal.css'), 'utf8');
@@ -56,7 +56,8 @@ test('account UI groups profile fields, completion, preferences, and CRM sync re
   assert.match(html, /class="panel settings-form account-profile-card"/);
   assert.match(html, /id="profileCompletionBadge"/);
   assert.match(html, /class="account-profile-grid account-address-grid"/);
-  assert.match(html, /Synced with CRM/);
+  assert.match(html, /Profile up to date/);
+  assert.doesNotMatch(html, /shown to the CRM team|SMPLfix CRM/);
   assert.match(css, /\.account-profile-grid\s*\{[^}]*repeat\(3/);
   assert.match(css, /@media \(max-width: 640px\)[\s\S]*?\.account-profile-grid[^}]*grid-template-columns:\s*1fr/);
   assert.match(js, /function updateProfileCompletion\(\)/);

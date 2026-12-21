@@ -25,7 +25,7 @@ function normalizedKeys(value, output = []) {
 }
 
 test('real estate agent identity is a first-class authenticated role', () => {
-  const user = new User({ email: 'agent@example.com', password: 'password123', firstName: 'Ada', lastName: 'Agent', role: 'real_estate_agent' });
+  const user = new User({ email: 'agent@example.com', password: 'correct horse battery staple', firstName: 'Ada', lastName: 'Agent', role: 'real_estate_agent' });
   assert.equal(user.validateSync(), undefined);
   let allowed = false;
   const response = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };

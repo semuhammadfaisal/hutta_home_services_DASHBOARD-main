@@ -43,9 +43,11 @@ test('least-privilege vendor team permissions cannot self-authorize', () => {
 
 test('vendor signup captures the required company, contact, trade, service area, entity, and ROC inputs', () => {
   const auth = read('backend/routes/auth.js');
+  const accountActions = read('backend/utils/accountActions.js');
   for (const field of ['companyName', 'contactName', 'phone', 'entityType', 'tradeClassifications', 'serviceArea', 'licensedTrade', 'rocLicenseNumber']) assert.match(auth, new RegExp(field));
-  assert.match(auth, /role: 'vendor'/);
-  assert.match(auth, /portalStatus: 'compliance_incomplete'/);
+  assert.match(auth, /requestSignupAction[\s\S]*requestedPortal: 'vendor'/);
+  assert.match(accountActions, /role: 'vendor'/);
+  assert.match(accountActions, /portalStatus: 'compliance_incomplete'/);
   assert.match(auth, /ROC license number is required for licensed trades/);
   assert.match(read('backend/middleware/auth.js'), /vendor \? '\/pages\/vendor-portal\.html'/);
   const server = read('backend/server.js');

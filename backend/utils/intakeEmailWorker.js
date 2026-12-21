@@ -37,12 +37,15 @@ const {
   sendWebsiteRequestConfirmationEmail,
   sendResidentialOrderMessageAlertEmail,
   sendAgentPortalUpdateEmail
+  ,sendAccountActionEmail
 } = require('./emailService');
 const { decryptToken, hashToken } = require('./incomingQuotes');
 const { decryptToken: decryptOutgoingToken, hashToken: hashOutgoingToken } = require('./outgoingQuotes');
 const { decryptToken: decryptScheduleToken, hashToken: hashScheduleToken } = require('./scheduling');
 const { decryptToken: decryptIntakeToken, hashToken: hashIntakeToken } = require('./intakeCompletion');
 const { decryptToken: decryptCloseoutToken, hashToken: hashCloseoutToken } = require('./closeout');
+const { decryptToken: decryptAccountActionToken, hashToken: hashAccountActionToken } = require('./accountSecurity');
+const AccountAction = require('../models/AccountAction');
 const { createVendorWorkOrderPdf } = require('./workOrderPdf');
 const { createCustomerInvoicePdf } = require('./invoicePdf');
 
@@ -255,6 +258,10 @@ async function deliverMessage(message) {
     ,residential_order_message_alert: sendResidentialOrderMessageAlertEmail
     ,agent_portal_update: sendAgentPortalUpdateEmail
     ,homeowner_agent_action_reminder: sendAgentPortalUpdateEmail
+    ,account_activation: sendAccountActionEmail
+    ,password_reset: sendAccountActionEmail
+    ,account_approved: sendAgentPortalUpdateEmail
+    ,account_security_alert: sendAgentPortalUpdateEmail
   };
   const sender = senders[message.type];
   if (!sender) throw new Error(`Unsupported email outbox type: ${message.type}`);
@@ -271,6 +278,16 @@ async function deliverMessage(message) {
     if (payload.encryptedToken) {
       payload.token = message.type === 'website_customer_confirmation' ? decryptIntakeToken(payload.encryptedToken) : message.type === 'vendor_schedule_proposal' ? decryptScheduleToken(payload.encryptedToken) : OUTGOING_TOKEN_TYPES.has(message.type) ? decryptOutgoingToken(payload.encryptedToken) : decryptToken(payload.encryptedToken);
       delete payload.encryptedToken;
+    }
+    if (payload.encryptedActionToken) {
+      payload.token = decryptAccountActionToken(payload.encryptedActionToken);
+      delete payload.encryptedActionToken;
+      payload.action = message.type === 'account_activation' ? 'activation' : 'password_reset';
+      const activeAction = await AccountAction.exists({ _id: message.accountActionId, tokenHash: hashAccountActionToken(payload.token), status: 'pending', expiresAt: { $gt: new Date() } });
+      if (!activeAction) {
+        await EmailOutbox.updateOne({ _id: message._id, lockedBy: WORKER_ID }, { $set: { status: 'cancelled', lockedUntil: null, lockedBy: null, lastErrorCategory: 'account_action_inactive' } });
+        return;
+      }
     }
     if (message.type === 'website_customer_confirmation' && payload.token) {
       const activeIntake = await IntakeSubmission.exists({
