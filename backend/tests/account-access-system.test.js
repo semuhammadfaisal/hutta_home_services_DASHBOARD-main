@@ -33,6 +33,29 @@ test('recovery queues a usable activation for an invited staff member without a 
   assert.equal(queued.mock.callCount(), 1);
 });
 
+test('verified residential users enter immediately without granting unrelated property access', async t => {
+  const { completeActivation } = require('../utils/accountActions');
+  const membership = t.mock.method(require('../models/PropertyMembership'), 'bulkWrite', async () => {});
+  t.mock.method(User, 'exists', async () => false);
+  t.mock.method(User, 'findOne', async () => null);
+  t.mock.method(User.prototype, 'save', async function () { await this.validate(); return this; });
+  let action;
+  t.mock.method(AccountAction, 'findOne', () => ({ select: async () => action }));
+  for (const [portal, claimState, active] of [
+    ['residential', 'new_request', true], ['residential', 'staff_review_required', true],
+    ['commercial', 'new_request', false], ['real_estate_agent', 'new_request', false]
+  ]) {
+    action = { email: 'new@example.com', requestedPortal: portal, requestData: { name: 'New Customer', claimState }, save: async () => {} };
+    const result = await completeActivation({ token: 'sample', password: 'sample passphrase' });
+    assert.equal(result.active, active);
+    assert.equal(result.user.isActive, active);
+    assert.equal(result.user.role, active ? 'residential' : 'pending');
+    assert.equal(result.user.credentialState, active ? 'active' : 'pending_review');
+    assert.equal(action.status, 'consumed');
+  }
+  assert.equal(membership.mock.callCount(), 0);
+});
+
 test('account actions store only hashed single-use activation and reset tokens', () => {
   assert.deepEqual(AccountAction.schema.path('purpose').enumValues, ['activation', 'password_reset']);
   assert.equal(AccountAction.schema.path('tokenHash').options.select, false);

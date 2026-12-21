@@ -26,18 +26,19 @@ test('legacy CRM signup link supports retry and only one pending request', async
   expect(errors).toEqual([]);
 });
 
-test('activation link verifies the token and submits matching passwords for review', async ({ page }) => {
+test('residential activation opens the portal immediately', async ({ page }) => {
   const errors = collectConsoleErrors(page);
   await page.route('**/api/auth/activation/preview', route => route.fulfill({ json: { email: 't***@example.com', requestedPortal: 'residential' } }));
   await page.route('**/api/auth/activation/complete', route => {
     expect(route.request().postDataJSON()).toEqual({ token: 'test-link', password: 'example test phrase' });
-    return route.fulfill({ status: 202, json: { status: 'pending_review' } });
+    return route.fulfill({ status: 201, json: { destination: '/pages/residential-portal.html' } });
   });
+  await page.route('**/pages/residential-portal.html', route => route.fulfill({ contentType: 'text/html', body: '<h1>My properties</h1>' }));
   await page.goto('/pages/activate-account.html?token=test-link');
   await page.locator('#password').fill('example test phrase');
   await page.locator('#confirmPassword').fill('example test phrase');
   await page.locator('#activationBtn').click();
-  await expect(page.locator('#pendingCard')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'My properties' })).toBeVisible();
   expect(errors).toEqual([]);
 });
 
